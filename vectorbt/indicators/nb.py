@@ -145,7 +145,22 @@ def rsi_cache_nb(
     adjust: bool,
 ) -> tp.Dict[int, tp.Tuple[tp.Array2d, tp.Array2d]]:
     """Caching function for `vectorbt.indicators.basic.RSI`."""
-    delta = generic_nb.diff_nb(close)
+    dtype = close.dtype
+    if (
+        dtype == np.dtype("uint8")
+        or dtype == np.dtype("uint16")
+        or dtype == np.dtype("uint32")
+        or dtype == np.dtype("uint64")
+    ):
+        # Subtract unsigned prices in descending order before converting the distance to a signed float.
+        delta = np.empty(close.shape, dtype=np.float64)
+        delta[:1] = np.nan
+        for col in range(close.shape[1]):
+            for i in range(1, close.shape[0]):
+                prev, curr = close[i - 1, col], close[i, col]
+                delta[i, col] = float(curr - prev) if curr >= prev else -float(prev - curr)
+    else:
+        delta = generic_nb.diff_nb(close)
     up, down = delta.copy(), delta.copy()
     up = generic_nb.set_by_mask_nb(up, up < 0, 0)
     down = np.abs(generic_nb.set_by_mask_nb(down, down > 0, 0))
