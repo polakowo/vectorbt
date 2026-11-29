@@ -2372,6 +2372,21 @@ class TestParams:
 class TestDatetime:
     def test_to_timedelta(self):
         assert datetime_.freq_to_timedelta("d") == pd.to_timedelta("1d")
+        assert datetime_.freq_to_timedelta("2D") == pd.Timedelta("2D")
+        assert datetime_.freq_to_timedelta(pd.offsets.Day(2)) == pd.Timedelta("2D")
+        assert datetime_.freq_to_timedelta(pd.offsets.Hour(3)) == pd.Timedelta("3h")
+        for bad_freq in [
+            "",
+            "bad",
+            "B",
+            "W-SUN",
+            "ME",
+            pd.offsets.BusinessDay(),
+            pd.offsets.Week(),
+            pd.offsets.MonthEnd(),
+        ]:
+            with pytest.raises(ValueError):
+                datetime_.freq_to_timedelta(bad_freq)
 
     def test_get_utc_tz(self):
         assert datetime_.get_utc_tz().utcoffset(_datetime.now()) == _timedelta(0)

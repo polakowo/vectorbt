@@ -634,6 +634,32 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         wrap_kwargs = merge_dicts(dict(name_or_index=list(regrouped.indices.keys())), wrap_kwargs)
         return self.wrapper.wrap_reduced(out, group_by=False, **wrap_kwargs)
 
+    def _resample_meta(
+        self,
+        freq: tp.PandasFrequencyLike,
+        **kwargs,
+    ) -> tp.Tuple[pd.Index, tp.List[tp.Array1d], tp.Array1d]:
+        """Compute target bin index, non-empty group row indices, and target bin positions."""
+        resampled = self.obj.resample(freq, **kwargs)
+        if kwargs.get("on") is None:
+            resampled_index = pd.DataFrame(index=self.obj.index).resample(freq, **kwargs).count().index
+        else:
+            resampled_index = resampled.count().index
+        group_keys: tp.List[tp.Any] = []
+        group_idxs: tp.List[tp.Array1d] = []
+        for key, idxs in resampled.indices.items():
+            if len(idxs) == 0:
+                continue
+            group_keys.append(key)
+            group_idxs.append(np.asarray(idxs, dtype=np.intp))
+        if len(group_keys) == 0:
+            return resampled_index, group_idxs, np.empty(0, dtype=np.intp)
+        positions = resampled_index.get_indexer(group_keys)
+        if np.any(positions < 0):
+            missing_key = next(key for key, pos in zip(group_keys, positions) if pos < 0)
+            raise KeyError(f"Resampled bin {missing_key!r} not found in resampled index")
+        return resampled_index, group_idxs, positions
+
     def resample_apply(
         self,
         freq: tp.PandasFrequencyLike,
@@ -674,24 +700,30 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         engine = engine if engine is not None else self.engine
         checks.assert_engine_func(apply_func, engine=engine)
 
-        resampled = self.obj.resample(freq, **kwargs)
-        groups = Dict()
-        for i, (k, v) in enumerate(resampled.indices.items()):
-            groups[i] = np.asarray(v)
-        if on_matrix:
-            out = dispatch.groupby_matrix_apply(self.to_2d_array(), groups, apply_func, *args, engine=engine)
+        arr_2d = self.to_2d_array()
+        resampled_index, group_idxs, positions = self._resample_meta(freq, **kwargs)
+        n_cols = arr_2d.shape[1]
+        if len(group_idxs) > 0 and n_cols > 0:
+            groups = Dict()
+            for i, idxs_arr in enumerate(group_idxs):
+                groups[i] = idxs_arr
+            if on_matrix:
+                out = dispatch.groupby_matrix_apply(arr_2d, groups, apply_func, *args, engine=engine)
+            else:
+                out = dispatch.groupby_apply(arr_2d, groups, apply_func, *args, engine=engine)
+            if np.issubdtype(out.dtype, np.floating) or np.issubdtype(out.dtype, np.complexfloating):
+                resampled_arr = np.full((len(resampled_index), n_cols), np.nan, dtype=out.dtype)
+            elif len(group_idxs) == len(resampled_index) and len(np.unique(positions)) == len(resampled_index):
+                resampled_arr = np.empty((len(resampled_index), n_cols), dtype=out.dtype)
+            else:
+                resampled_arr = np.full((len(resampled_index), n_cols), np.nan, dtype=np.float64)
+            resampled_arr[positions] = out
         else:
-            out = dispatch.groupby_apply(self.to_2d_array(), groups, apply_func, *args, engine=engine)
-        out_obj = self.wrapper.wrap(out, group_by=False, index=list(resampled.indices.keys()))
-        resampled_arr = np.full((resampled.ngroups, self.to_2d_array().shape[1]), np.nan)
-        resampled_obj = self.wrapper.wrap(
+            resampled_arr = np.full((len(resampled_index), n_cols), np.nan, dtype=np.float64)
+        return self.wrapper.wrap(
             resampled_arr,
-            index=resampled.asfreq().index,
-            group_by=False,
-            **merge_dicts({}, wrap_kwargs),
+            **merge_dicts(dict(index=resampled_index, group_by=False), wrap_kwargs),
         )
-        resampled_obj.loc[out_obj.index] = out_obj.values
-        return resampled_obj
 
     def applymap(
         self,

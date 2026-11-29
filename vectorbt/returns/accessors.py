@@ -139,6 +139,7 @@ dtype: object
 This class inherits subplots from `vectorbt.generic.accessors.GenericAccessor`.
 """
 
+import re
 import warnings
 
 import numpy as np
@@ -146,11 +147,12 @@ import pandas as pd
 from scipy.stats import skew, kurtosis
 
 from vectorbt import _typing as tp
+from vectorbt._engine import array_compatible_with_rust, prepare_array_for_rust, resolve_engine
 from vectorbt.base.array_wrapper import ArrayWrapper, Wrapping
 from vectorbt.base.reshape_fns import to_1d_array, to_2d_array, broadcast, broadcast_to
 from vectorbt.generic.accessors import GenericAccessor, GenericSRAccessor, GenericDFAccessor
 from vectorbt.generic.drawdowns import Drawdowns
-from vectorbt.returns import dispatch, metrics
+from vectorbt.returns import dispatch, metrics, nb
 from vectorbt.root_accessors import register_dataframe_vbt_accessor, register_series_vbt_accessor
 from vectorbt.utils import checks
 from vectorbt.utils.config import merge_dicts, Config
@@ -160,6 +162,20 @@ from vectorbt.utils.figure import make_figure, get_domain
 __pdoc__ = {}
 
 ReturnsAccessorT = tp.TypeVar("ReturnsAccessorT", bound="ReturnsAccessor")
+
+
+def _is_subday_freq(freq: tp.FrequencyLike) -> bool:
+    """Return whether `freq` was explicitly specified in sub-day units."""
+    if isinstance(freq, pd.offsets.BaseOffset):
+        return isinstance(freq, pd.offsets.Tick)
+    if isinstance(freq, np.timedelta64):
+        return np.datetime_data(freq)[0] not in ("D", "W", "M", "Y")
+    if isinstance(freq, str):
+        tokens = re.findall(r"[a-z]+", freq.strip().lower())
+        if not tokens:
+            return ":" in freq
+        return any(tok not in {"d", "day", "days", "w", "wk", "wks", "week", "weeks"} for tok in tokens)
+    return False
 
 
 class ReturnsAccessor(GenericAccessor):
@@ -261,19 +277,28 @@ class ReturnsAccessor(GenericAccessor):
         """Benchmark returns."""
         return self._benchmark_rets
 
+    def _get_raw_year_freq(self) -> tp.Optional[tp.FrequencyLike]:
+        if self._year_freq is not None:
+            return self._year_freq
+        from vectorbt._settings import settings
+
+        return settings["returns"]["year_freq"]
+
     @property
     def year_freq(self) -> tp.Optional[pd.Timedelta]:
         """Year frequency for annualization purposes."""
-        if self._year_freq is None:
-            from vectorbt._settings import settings
+        year_freq = self._get_raw_year_freq()
+        if year_freq is None:
+            return None
+        return freq_to_timedelta(year_freq)
 
-            returns_cfg = settings["returns"]
-
-            year_freq = returns_cfg["year_freq"]
-            if year_freq is None:
-                return None
-            return freq_to_timedelta(year_freq)
-        return freq_to_timedelta(self._year_freq)
+    def _require_year_freq(self) -> pd.Timedelta:
+        year_freq = self.year_freq
+        if year_freq is None:
+            raise ValueError(
+                "Year frequency is None. " "Pass `year_freq` or define it globally under `settings.returns`."
+            )
+        return year_freq
 
     @property
     def ann_factor(self) -> float:
@@ -282,11 +307,7 @@ class ReturnsAccessor(GenericAccessor):
             raise ValueError(
                 "Index frequency is None. " "Pass it as `freq` or define it globally under `settings.array_wrapper`."
             )
-        if self.year_freq is None:
-            raise ValueError(
-                "Year frequency is None. " "Pass `year_freq` or define it globally under `settings.returns`."
-            )
-        return self.year_freq / self.wrapper.freq
+        return self._require_year_freq() / self.wrapper.freq
 
     @property
     def defaults(self) -> tp.Kwargs:
@@ -310,20 +331,27 @@ class ReturnsAccessor(GenericAccessor):
         """Resample returns and calculate total return through engine-neutral dispatch."""
         engine = engine if engine is not None else self.engine
         returns_2d = self.to_2d_array()
-        resampled = self.obj.resample(freq, **kwargs)
-        out = np.full((resampled.ngroups, returns_2d.shape[1]), np.nan)
-        for i, idxs in enumerate(resampled.indices.values()):
-            out[i] = dispatch.cum_returns_final(returns_2d[np.asarray(idxs)], 0.0, engine=engine)
-        out_obj = self.wrapper.wrap(out, group_by=False, index=list(resampled.indices.keys()))
-        resampled_arr = np.full((resampled.ngroups, returns_2d.shape[1]), np.nan)
-        resampled_obj = self.wrapper.wrap(
+        eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(returns_2d))
+        if eng == "numba":
+            return self.resample_apply(
+                freq,
+                nb.total_return_apply_nb,
+                engine="numba",
+                wrap_kwargs=wrap_kwargs,
+                **kwargs,
+            )
+        from vectorbt_rust.returns import cum_returns_final_rs
+
+        resampled_index, group_idxs, positions = self._resample_meta(freq, **kwargs)
+        resampled_arr = np.full((len(resampled_index), returns_2d.shape[1]), np.nan, dtype=np.float64)
+        if len(group_idxs) > 0 and returns_2d.shape[1] > 0:
+            returns_rs = prepare_array_for_rust(returns_2d, dtype=np.float64)
+            for idxs_arr, pos in zip(group_idxs, positions):
+                resampled_arr[pos] = cum_returns_final_rs(returns_rs[idxs_arr], 0.0)
+        return self.wrapper.wrap(
             resampled_arr,
-            index=resampled.asfreq().index,
-            group_by=False,
-            **merge_dicts({}, wrap_kwargs),
+            **merge_dicts(dict(index=resampled_index, group_by=False), wrap_kwargs),
         )
-        resampled_obj.loc[out_obj.index] = out_obj.values
-        return resampled_obj
 
     def daily(self, engine: tp.Optional[str] = None, **kwargs) -> tp.SeriesFrame:
         """Daily returns."""
@@ -335,11 +363,20 @@ class ReturnsAccessor(GenericAccessor):
 
     def annual(self, engine: tp.Optional[str] = None, **kwargs) -> tp.SeriesFrame:
         """Annual returns."""
-        checks.assert_instance_of(self.obj.index, DatetimeIndexes)
+        checks.assert_instance_of(self.wrapper.index, DatetimeIndexes)
 
-        if self.wrapper.freq == self.year_freq:
+        year_freq = self._require_year_freq()
+        if self.wrapper.freq == year_freq:
             return self.obj
-        return self.resample_total_return(self.year_freq, engine=engine, **kwargs)
+        resample_freq: tp.PandasFrequencyLike = year_freq
+        raw_year_freq = self._get_raw_year_freq()
+        if (
+            year_freq.days > 0
+            and year_freq == pd.Timedelta(days=year_freq.days)
+            and (raw_year_freq is None or not _is_subday_freq(raw_year_freq))
+        ):
+            resample_freq = f"{year_freq.days}D"
+        return self.resample_total_return(resample_freq, engine=engine, **kwargs)
 
     def cumulative(
         self,

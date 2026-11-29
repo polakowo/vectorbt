@@ -662,6 +662,73 @@ class TestAccessors:
             ),
         )
 
+    def test_resample_apply_edge_cases_and_dtypes(self):
+        @njit
+        def count_nb(i, col, a):
+            return len(a)
+
+        @njit
+        def has_multiple_nb(i, col, a):
+            return len(a) > 1
+
+        @njit
+        def f32_mean_nb(i, col, a):
+            return np.float32(np.nanmean(a))
+
+        no_gap_df = pd.DataFrame(
+            {"a": [1.0, 2.0, 3.0]},
+            index=pd.DatetimeIndex(["2020-01-01", "2020-01-01", "2020-01-02"]),
+        )
+        assert no_gap_df.vbt.resample_apply("1D", count_nb)["a"].dtype == np.int64
+        assert no_gap_df.vbt.resample_apply("1D", has_multiple_nb)["a"].dtype == np.bool_
+        assert no_gap_df.vbt.resample_apply("1D", f32_mean_nb)["a"].dtype == np.float32
+
+        gap_df = pd.DataFrame(
+            {"a": [1.0, 2.0, 3.0]},
+            index=pd.DatetimeIndex(["2020-01-01", "2020-01-01", "2020-01-03"]),
+        )
+        pd.testing.assert_frame_equal(
+            gap_df.vbt.resample_apply("1D", count_nb),
+            pd.DataFrame(
+                {"a": [2.0, np.nan, 1.0]},
+                index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D"),
+            ),
+        )
+        assert gap_df.vbt.resample_apply("1D", f32_mean_nb)["a"].dtype == np.float32
+
+        empty_sr = pd.Series([], index=pd.DatetimeIndex([]), dtype=float, name="e")
+        got_empty = empty_sr.vbt.resample_apply("1D", i_col_nanmean_nb)
+        assert len(got_empty) == 0
+        assert got_empty.name == "e"
+        assert got_empty.index.freq == pd.tseries.frequencies.to_offset("1D")
+
+        zero_col_df = pd.DataFrame(index=pd.DatetimeIndex(["2020-01-01", "2020-01-03"]))
+        got_zero_col = zero_col_df.vbt.resample_apply("1D", i_col_nanmean_nb)
+        assert got_zero_col.shape == (3, 0)
+        assert got_zero_col.index.freq == pd.tseries.frequencies.to_offset("1D")
+
+        df_on = pd.DataFrame({"ts": pd.DatetimeIndex(["2020-01-01", "2020-01-03"])})
+        pd.testing.assert_frame_equal(
+            df_on.vbt.resample_apply("1D", count_nb, on="ts"),
+            pd.DataFrame(
+                {"ts": [1.0, np.nan, 1.0]},
+                index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D", name="ts"),
+            ),
+        )
+
+        idx_mi = pd.MultiIndex.from_arrays(
+            [pd.DatetimeIndex(["2020-01-01", "2020-01-03"]), ["x", "y"]],
+            names=["dt", "sym"],
+        )
+        df_mi = pd.DataFrame({"a": [1.0, 3.0]}, index=idx_mi)
+        pd.testing.assert_frame_equal(
+            df_mi.vbt.resample_apply("1D", i_col_nanmean_nb, level="dt"),
+            pd.DataFrame(
+                {"a": [1.0, np.nan, 3.0]},
+                index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D", name="dt"),
+            ),
+        )
+
     def test_applymap(self):
         @njit
         def mult_nb(i, col, x):
