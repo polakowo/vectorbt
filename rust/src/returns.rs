@@ -661,7 +661,7 @@ pub(crate) fn information_ratio_1d(returns: &[f64], benchmark_rets: &[f64], ddof
     let mean = nanmean_pair_diff(returns, benchmark_rets);
     let std = nanstd_pair_diff(returns, benchmark_rets, ddof);
     if std == 0.0 {
-        return f64::INFINITY;
+        return zero_std_ratio(mean);
     }
     mean / std
 }
@@ -699,7 +699,7 @@ pub(crate) fn information_ratio_2d(
             if nrows >= 2 && counts[col] > ddof {
                 let mean = sums[col] / counts[col] as f64;
                 let std = (sq[col] / (counts[col] - ddof) as f64).sqrt();
-                out[col] = if std == 0.0 { f64::INFINITY } else { mean / std };
+                out[col] = if std == 0.0 { zero_std_ratio(mean) } else { mean / std };
             }
         }
         return out;

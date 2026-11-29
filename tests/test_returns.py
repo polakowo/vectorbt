@@ -596,6 +596,10 @@ class TestAccessors:
             zero_std_rets.vbt.returns.sortino_ratio(required_return=0.0, engine=test_engine),
             pd.Series([np.nan, np.inf, -np.sqrt(365)], index=zero_std_rets.columns, name="sortino_ratio"),
         )
+        pd.testing.assert_series_equal(
+            zero_std_rets.vbt.returns.information_ratio(zero_std_rets * 0.0, engine=test_engine),
+            pd.Series([np.nan, np.inf, -np.inf], index=zero_std_rets.columns, name="information_ratio"),
+        )
 
     def test_sharpe_ratio_constant_returns(self, test_engine):
         # The mean of a constant series is not always exactly that constant, which used to
