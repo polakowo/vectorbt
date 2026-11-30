@@ -1,3 +1,4 @@
+import warnings
 from copy import deepcopy
 from datetime import datetime, timedelta
 
@@ -10405,6 +10406,66 @@ class TestPortfolio:
         pd.testing.assert_frame_equal(pf.asset_returns(group_by=group_by), result)
         pd.testing.assert_frame_equal(pf_grouped.asset_returns(), result)
         pd.testing.assert_frame_equal(pf_shared.asset_returns(), result)
+
+    def test_daily_and_annual_returns_non_uniform_and_bday(self, test_engine):
+        idx_dst = pd.DatetimeIndex(
+            [
+                "2020-02-24 05:00:00+00:00",
+                "2020-02-25 05:00:00+00:00",
+                "2020-02-26 05:00:00+00:00",
+                "2020-03-02 05:00:00+00:00",
+                "2020-03-09 04:00:00+00:00",
+            ]
+        )
+        close = pd.DataFrame(
+            {"GS": [100.0, 101.0, 99.0, 102.0, 103.0], "MSFT": [200.0, 204.0, 202.0, 204.0, 203.0]},
+            index=idx_dst,
+        )
+        entries = pd.DataFrame(
+            {"GS": [True, False, False, False, False], "MSFT": [True, False, False, False, False]},
+            index=idx_dst,
+        )
+        exits = pd.DataFrame({"GS": [False] * 5, "MSFT": [False] * 5}, index=idx_dst)
+        pf_dst = vbt.Portfolio.from_signals(close, entries, exits)
+        pd.testing.assert_frame_equal(
+            pf_dst.daily_returns(engine=test_engine),
+            pf_dst.returns().vbt.resample_apply("1D", vbt.returns.nb.total_return_apply_nb),
+        )
+        pd.testing.assert_frame_equal(
+            pf_dst.annual_returns(engine=test_engine),
+            pf_dst.returns().vbt.resample_apply("365D", vbt.returns.nb.total_return_apply_nb),
+        )
+
+        idx_bday = pd.bdate_range("2020-01-01", periods=10, freq="B")
+        close_bday = pd.DataFrame(
+            {"A": np.linspace(100.0, 109.0, 10), "B": np.linspace(200.0, 191.0, 10)},
+            index=idx_bday,
+        )
+        entries_bday = pd.DataFrame(
+            {"A": [True] + [False] * 9, "B": [True] + [False] * 9},
+            index=idx_bday,
+        )
+        exits_bday = pd.DataFrame({"A": [False] * 10, "B": [False] * 10}, index=idx_bday)
+        pf_bday = vbt.Portfolio.from_signals(close_bday, entries_bday, exits_bday)
+        assert pf_bday.wrapper.freq is None
+        pd.testing.assert_frame_equal(
+            pf_bday.daily_returns(engine=test_engine),
+            pf_bday.returns().vbt.resample_apply("1D", vbt.returns.nb.total_return_apply_nb),
+        )
+        pd.testing.assert_frame_equal(
+            pf_bday.annual_returns(engine=test_engine),
+            pf_bday.returns().vbt.resample_apply("365D", vbt.returns.nb.total_return_apply_nb),
+        )
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            stats = pf_bday.stats()
+        messages = [str(w.message) for w in caught]
+        for metric_name in ("sharpe_ratio", "calmar_ratio", "omega_ratio", "sortino_ratio"):
+            assert any(f"Metric '{metric_name}' requires frequency to be set" in msg for msg in messages)
+        assert stats["Period"] == 10
+        assert isinstance(stats["Period"], (int, np.integer))
+        for title in ("Sharpe Ratio", "Calmar Ratio", "Omega Ratio", "Sortino Ratio"):
+            assert title not in stats.index
 
     def test_benchmark_value(self):
         result = pd.DataFrame(

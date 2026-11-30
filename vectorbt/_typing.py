@@ -9,7 +9,7 @@ from pandas import Series, DataFrame as Frame, Index
 from typing import *
 from datetime import datetime, timedelta, tzinfo
 from mypy_extensions import VarArg, KwArg
-from pandas.tseries.offsets import DateOffset
+from pandas.tseries.offsets import BaseOffset
 from plotly.graph_objects import Figure, FigureWidget
 from plotly.basedatatypes import BaseFigure, BaseTraceType
 from numba.core.registry import CPUDispatcher
@@ -77,8 +77,8 @@ LevelSequence = Sequence[Level]
 MaybeLevelSequence = Union[Level, LevelSequence]
 
 # Datetime
-FrequencyLike = Union[str, float, pd.Timedelta, timedelta, np.timedelta64, DateOffset]
-PandasFrequencyLike = Union[str, pd.Timedelta, timedelta, np.timedelta64, DateOffset]
+FrequencyLike = Union[str, float, pd.Timedelta, timedelta, np.timedelta64, BaseOffset]
+PandasFrequencyLike = Union[str, pd.Timedelta, timedelta, np.timedelta64, BaseOffset]
 TimezoneLike = Union[None, str, float, timedelta, tzinfo]
 DatetimeLikeIndex = Union[pd.DatetimeIndex, pd.TimedeltaIndex, pd.PeriodIndex]
 DatetimeLike = Union[str, float, pd.Timestamp, np.datetime64, datetime]
