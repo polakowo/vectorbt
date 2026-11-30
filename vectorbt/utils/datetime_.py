@@ -146,8 +146,10 @@ def to_tzaware_datetime(
     if isinstance(dt_like, float):
         dt = _fromtimestamp_utc(dt_like)
     elif isinstance(dt_like, int):
-        if len(str(dt_like)) > 10:
-            dt = _fromtimestamp_utc(dt_like / 10 ** (len(str(dt_like)) - 10))
+        # Count digits without the minus sign
+        n_digits = len(str(abs(dt_like)))
+        if n_digits > 10:
+            dt = _fromtimestamp_utc(dt_like / 10 ** (n_digits - 10))
         else:
             dt = _fromtimestamp_utc(dt_like)
     elif isinstance(dt_like, str):

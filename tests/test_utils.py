@@ -2431,6 +2431,15 @@ class TestDatetime:
         assert datetime_.to_tzaware_datetime(-0.5) == _datetime(
             1969, 12, 31, 23, 59, 59, 500000, tzinfo=datetime_.get_utc_tz()
         )
+        assert datetime_.to_tzaware_datetime(-1500000000) == _datetime(
+            1922, 6, 20, 21, 20, 0, 0, tzinfo=datetime_.get_utc_tz()
+        )
+        assert datetime_.to_tzaware_datetime(-1500000000123) == _datetime(
+            1922, 6, 20, 21, 19, 59, 877000, tzinfo=datetime_.get_utc_tz()
+        )
+        assert datetime_.to_tzaware_datetime(pd.Timestamp("1922-06-20 21:20").value) == _datetime(
+            1922, 6, 20, 21, 20, 0, 0, tzinfo=datetime_.get_utc_tz()
+        )
         assert datetime_.to_tzaware_datetime(pd.Timestamp("2020-01-01").value) == _datetime(2020, 1, 1).replace(
             tzinfo=datetime_.get_utc_tz()
         )
