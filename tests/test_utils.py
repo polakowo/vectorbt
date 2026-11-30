@@ -430,6 +430,20 @@ class TestConfig:
         assert cfg == config.Config(dict(const=0, lst=[1, 2, 3], dct=config.Config(dict(const=1, lst=[4, 5, 6]))))
         assert cfg.reset_dct_ == dict(const=0, lst=[1, 2, 3], dct=config.Config(dict(const=1, lst=[4, 5, 6])))
 
+    @pytest.mark.parametrize("reset_kwargs", [{}, {"copy_mode": "deep"}])
+    def test_config_copy_reset_checkpoint(self, reset_kwargs):
+        source = config.Config(dict(weights=[[0.4, 0.6]]))
+        # Request deep reset state either with the current values or as a reset-only override.
+        copy_mode = "shallow" if reset_kwargs else "deep"
+        copied = source.copy(copy_mode=copy_mode, reset_dct_copy_kwargs=reset_kwargs)
+        source["weights"][0][0] = 0.9
+
+        # The source keeps its original hybrid checkpoint, which shares the inner list.
+        source.reset()
+        copied.reset()
+        assert source["weights"] == [[0.9, 0.6]]
+        assert copied["weights"] == [[0.4, 0.6]]
+
     def test_config_convert_dicts(self):
         cfg = config.Config(dict(dct=dict(dct=config.Config(dict()))), nested=True, convert_dicts=True)
         assert cfg.nested_
