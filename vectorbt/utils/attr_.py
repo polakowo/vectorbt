@@ -143,11 +143,13 @@ class AttrResolver:
 
         * If `attr` is a property, returns its value.
         * If `attr` is a method, passes `*args`, `**kwargs`, and `**cond_kwargs` with keys found in the signature.
-        * If `attr` is a property and there is a `get_{arg}` method, calls the `get_{arg}` method.
+        * If the pre-resolved attribute has a corresponding `get_` method, calls that method.
 
-        Won't cache if `use_caching` is False or any passed argument is in `custom_arg_names`.
+        Caches by pre-resolved attribute name when `use_caching` is True. Method calls with explicit
+        `args` or `kwargs`, or with a passed argument in `custom_arg_names`, bypass this cache.
 
-        Use `passed_kwargs_out` to get keyword arguments that were passed."""
+        Use `passed_kwargs_out` to get the effective values of keyword arguments handled by the method,
+        including conditional arguments supplied positionally instead."""
         # Resolve defaults
         if custom_arg_names is None:
             custom_arg_names = list()
@@ -163,33 +165,37 @@ class AttrResolver:
 
         # Resolve attribute
         cls = type(self)
-        _attr = self.pre_resolve_attr(attr, final_kwargs=final_kwargs)
-        if "get_" + attr in dir(cls):
-            _attr = "get_" + attr
+        resolved_attr = self.pre_resolve_attr(attr, final_kwargs=final_kwargs)
+        _attr = "get_" + resolved_attr if "get_" + resolved_attr in dir(cls) else resolved_attr
         if inspect.ismethod(getattr(cls, _attr)) or inspect.isfunction(getattr(cls, _attr)):
             attr_func = getattr(self, _attr)
             attr_func_kwargs = dict()
             attr_func_arg_names = get_func_arg_names(attr_func)
-            custom_k = False
+            positional_args = inspect.signature(attr_func).bind_partial(*args).arguments if args and cond_kwargs else {}
+            use_caching = use_caching and not args and not kwargs
             for k, v in final_kwargs.items():
                 if k in attr_func_arg_names or k in kwargs:
+                    # A path can supply a report setting positionally. Mark it as used for subsequent path steps.
+                    if k in positional_args and k not in kwargs:
+                        passed_kwargs_out[k] = positional_args[k]
+                        continue
                     if k in custom_arg_names:
-                        custom_k = True
+                        use_caching = False
                     attr_func_kwargs[k] = v
                     passed_kwargs_out[k] = v
-            if use_caching and not custom_k and attr in cache_dct:
-                out = cache_dct[attr]
+            if use_caching and resolved_attr in cache_dct:
+                out = cache_dct[resolved_attr]
             else:
                 out = attr_func(*args, **attr_func_kwargs)
-                if use_caching and not custom_k:
-                    cache_dct[attr] = out
+                if use_caching:
+                    cache_dct[resolved_attr] = out
         else:
-            if use_caching and attr in cache_dct:
-                out = cache_dct[attr]
+            if use_caching and resolved_attr in cache_dct:
+                out = cache_dct[resolved_attr]
             else:
                 out = getattr(self, _attr)
                 if use_caching:
-                    cache_dct[attr] = out
+                    cache_dct[resolved_attr] = out
         out = self.post_resolve_attr(attr, out, final_kwargs=final_kwargs)
         return out
 
