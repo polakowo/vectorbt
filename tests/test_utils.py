@@ -1449,6 +1449,48 @@ class TestDecorators:
 
 
 class TestAttr:
+    def test_resolve_attr_arguments(self):
+        class Resolver(attr_.AttrResolver):
+            calls = 0
+
+            def get_value(self, value=None):
+                self.calls += 1
+                return value
+
+        resolver = Resolver()
+        cache = {}
+        # Explicit calls before and after the default must neither populate nor read its cache entry.
+        passed = {}
+        assert resolver.resolve_attr(
+            "value", args=(1,), cond_kwargs=dict(value=0), cache_dct=cache, passed_kwargs_out=passed
+        ) == 1
+        assert passed == {"value": 1}
+        assert resolver.resolve_attr("value", cache_dct=cache) is None
+        assert resolver.resolve_attr("value", kwargs=dict(value=[2]), cache_dct=cache) == [2]
+        assert resolver.resolve_attr("value", cache_dct=cache) is None
+        assert resolver.calls == 3
+        with pytest.raises(TypeError, match="multiple values"):
+            resolver.resolve_attr("value", args=(1,), kwargs=dict(value=2), cache_dct=cache)
+
+    def test_resolve_attr_redirected_property(self):
+        class Resolver(attr_.AttrResolver):
+            left = 1
+
+            @property
+            def right(self):
+                return 2
+
+            def pre_resolve_attr(self, attr, final_kwargs):
+                return final_kwargs["side"]
+
+            def post_resolve_attr(self, attr, out, final_kwargs):
+                return attr, out
+
+        resolver = Resolver()
+        cache = {}
+        for side, value in [("left", 1), ("right", 2), ("left", 1)]:
+            assert resolver.resolve_attr("value", cond_kwargs=dict(side=side), cache_dct=cache) == ("value", value)
+
     def test_deep_getattr(self):
         class A:
             def a(self, x, y=None):

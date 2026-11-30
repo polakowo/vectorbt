@@ -11014,7 +11014,7 @@ class TestPortfolio:
         )
         pd.testing.assert_frame_equal(
             pf.stats(metrics="total_trades", agg_func=None, settings=dict(trades_type="entry_trades")),
-            pd.DataFrame([2, 2, 2], index=price_na.columns, columns=["Total Trades"]),
+            pd.DataFrame([2, 3, 2], index=price_na.columns, columns=["Total Trades"]),
         )
         pd.testing.assert_frame_equal(
             pf.stats(metrics="total_trades", agg_func=None, settings=dict(trades_type="exit_trades")),
@@ -11022,7 +11022,7 @@ class TestPortfolio:
         )
         pd.testing.assert_frame_equal(
             pf.stats(metrics="total_trades", agg_func=None, settings=dict(trades_type="positions")),
-            pd.DataFrame([2, 2, 2], index=price_na.columns, columns=["Total Trades"]),
+            pd.DataFrame([2, 1, 1], index=price_na.columns, columns=["Total Trades"]),
         )
         pd.testing.assert_series_equal(pf["c"].stats(), pf.stats(column="c"))
         pd.testing.assert_series_equal(pf["c"].stats(), pf_grouped.stats(column="c", group_by=False))
@@ -11035,6 +11035,34 @@ class TestPortfolio:
         assert stats_df.shape == (3, 28)
         pd.testing.assert_index_equal(stats_df.index, pf.wrapper.columns)
         pd.testing.assert_index_equal(stats_df.columns, stats_index)
+
+    def test_stats_trades_type(self):
+        pf = vbt.Portfolio.from_orders(
+            pd.Series([10, 12, 14, 11, 13, 15]), size=[1, 1, -1, -1, 1, np.nan], init_cash=100, freq="1D"
+        )
+        # The two closed exits (PnL 3 and 0) belong to one winning position. The final buy is still open.
+        stats = pf.stats(
+            metrics=["total_trades", "win_rate", "total_trades", "win_rate"],
+            metric_settings=dict(
+                total_trades_1=dict(trades_type="positions", title="Positions"),
+                win_rate_1=dict(trades_type="positions", title="Position Win Rate"),
+            ),
+        )
+        assert stats.to_dict() == {"Total Trades": 3, "Win Rate [%]": 50, "Positions": 2, "Position Win Rate": 100}
+
+    @pytest.mark.parametrize("positional", [False, True])
+    def test_stats_explicit_group_by(self, positional):
+        pf = vbt.Portfolio.from_orders(
+            pd.DataFrame({"A": [10, 12], "B": [10, 8]}), size=[[1, 1], [0, 0]], init_cash=[100, 200], freq="1D"
+        )
+        # Equal and opposite profits cancel when pooled. Their returns on different initial cash balances do not.
+        metrics = [("Default", dict(title="Default", calc_func=["total_return", "mean"]))]
+        for title, group_by in [("Separate", False), ("Pooled", True)]:
+            call = ("total_return", (group_by,)) if positional else ("total_return", (), dict(group_by=group_by))
+            metrics.append((title, dict(title=title, calc_func=[call, "mean"])))
+        expected = {"Default": 0.005, "Separate": 0.005, "Pooled": 0}
+        for order in [metrics, metrics[::-1]]:
+            assert pf.stats(metrics=order).to_dict() == pytest.approx(expected)
 
     def test_returns_stats(self):
         pd.testing.assert_series_equal(
