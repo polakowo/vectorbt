@@ -1,4 +1,4 @@
-# Copyright (c) 2021 Oleg Polakow. All rights reserved.
+# Copyright (c) 2017-2026 Oleg Polakow. All rights reserved.
 # This code is licensed under Apache 2.0 with Commons Clause license (see LICENSE.md for details)
 
 """Functions for working with index/columns.
@@ -10,7 +10,6 @@ from datetime import datetime, timedelta
 
 import numpy as np
 import pandas as pd
-from numba import njit
 
 from vectorbt import _typing as tp
 from vectorbt.utils import checks
@@ -56,14 +55,14 @@ def index_from_values(values: tp.ArrayLikeSequence, name: tp.Optional[str] = Non
                 if np.isclose(v, v.item(0), equal_nan=True).all():
                     value_names.append(v.item(0))
                 else:
-                    value_names.append('array_%d' % i)
+                    value_names.append("array_%d" % i)
             else:
                 if np.equal(v, v.item(0)).all():
                     value_names.append(v.item(0))
                 else:
-                    value_names.append('array_%d' % i)
+                    value_names.append("array_%d" % i)
         else:
-            value_names.append('%s_%d' % (str(type(v).__name__), i))
+            value_names.append("%s_%d" % (str(type(v).__name__), i))
     return pd.Index(value_names, name=name)
 
 
@@ -72,10 +71,11 @@ def repeat_index(index: tp.IndexLike, n: int, ignore_default: tp.Optional[bool] 
 
     Set `ignore_default` to None to use the default."""
     from vectorbt._settings import settings
-    broadcasting_cfg = settings['broadcasting']
+
+    broadcasting_cfg = settings["broadcasting"]
 
     if ignore_default is None:
-        ignore_default = broadcasting_cfg['ignore_default']
+        ignore_default = broadcasting_cfg["ignore_default"]
 
     index = to_any_index(index)
     if checks.is_default_index(index) and ignore_default:  # ignore simple ranges without name
@@ -88,10 +88,11 @@ def tile_index(index: tp.IndexLike, n: int, ignore_default: tp.Optional[bool] = 
 
     Set `ignore_default` to None to use the default."""
     from vectorbt._settings import settings
-    broadcasting_cfg = settings['broadcasting']
+
+    broadcasting_cfg = settings["broadcasting"]
 
     if ignore_default is None:
-        ignore_default = broadcasting_cfg['ignore_default']
+        ignore_default = broadcasting_cfg["ignore_default"]
 
     index = to_any_index(index)
     if checks.is_default_index(index) and ignore_default:  # ignore simple ranges without name
@@ -101,20 +102,25 @@ def tile_index(index: tp.IndexLike, n: int, ignore_default: tp.Optional[bool] = 
     return pd.Index(np.tile(index, n), name=index.name)
 
 
-def stack_indexes(indexes: tp.Sequence[tp.IndexLike], drop_duplicates: tp.Optional[bool] = None,
-                  keep: tp.Optional[str] = None, drop_redundant: tp.Optional[bool] = None) -> tp.Index:
+def stack_indexes(
+    indexes: tp.Sequence[tp.IndexLike],
+    drop_duplicates: tp.Optional[bool] = None,
+    keep: tp.Optional[str] = None,
+    drop_redundant: tp.Optional[bool] = None,
+) -> tp.Index:
     """Stack each index in `indexes` on top of each other, from top to bottom.
 
     Set `drop_duplicates`, `keep`, or `drop_redundant` to None to use the default."""
     from vectorbt._settings import settings
-    broadcasting_cfg = settings['broadcasting']
+
+    broadcasting_cfg = settings["broadcasting"]
 
     if drop_duplicates is None:
-        drop_duplicates = broadcasting_cfg['drop_duplicates']
+        drop_duplicates = broadcasting_cfg["drop_duplicates"]
     if keep is None:
-        keep = broadcasting_cfg['keep']
+        keep = broadcasting_cfg["keep"]
     if drop_redundant is None:
-        drop_redundant = broadcasting_cfg['drop_redundant']
+        drop_redundant = broadcasting_cfg["drop_redundant"]
 
     levels = []
     for i in range(len(indexes)):
@@ -133,8 +139,7 @@ def stack_indexes(indexes: tp.Sequence[tp.IndexLike], drop_duplicates: tp.Option
     return new_index
 
 
-def combine_indexes(indexes: tp.Sequence[tp.IndexLike],
-                    ignore_default: tp.Optional[bool] = None, **kwargs) -> tp.Index:
+def combine_indexes(indexes: tp.Sequence[tp.IndexLike], ignore_default: tp.Optional[bool] = None, **kwargs) -> tp.Index:
     """Combine each index in `indexes` using Cartesian product.
 
     Keyword arguments will be passed to `stack_indexes`."""
@@ -178,7 +183,7 @@ def rename_levels(index: tp.Index, name_dict: tp.Dict[str, tp.Any], strict: bool
                 raise KeyError(f"Level '{k}' not found")
         else:
             if index.name == k:
-                index.name = v
+                index = index.rename(v)
             elif strict:
                 raise KeyError(f"Level '{k}' not found")
     return index
@@ -218,17 +223,18 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
 
     Set `keep` to None to use the default."""
     from vectorbt._settings import settings
-    broadcasting_cfg = settings['broadcasting']
+
+    broadcasting_cfg = settings["broadcasting"]
 
     if keep is None:
-        keep = broadcasting_cfg['keep']
+        keep = broadcasting_cfg["keep"]
     if not isinstance(index, pd.MultiIndex):
         return index
-    checks.assert_in(keep.lower(), ['first', 'last'])
+    checks.assert_in(keep.lower(), ["first", "last"])
 
     levels = []
     levels_to_drop = []
-    if keep == 'first':
+    if keep == "first":
         r = range(0, index.nlevels)
     else:
         r = range(index.nlevels - 1, -1, -1)  # loop backwards
@@ -241,21 +247,19 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
     return index.droplevel(levels_to_drop)
 
 
-@njit(cache=True)
-def _align_index_to_nb(a: tp.Array1d, b: tp.Array1d) -> tp.Array1d:
-    """Return indices required to align `a` to `b`."""
-    idxs = np.empty(b.shape[0], dtype=np.int64)
-    g = 0
-    for i in range(b.shape[0]):
-        for j in range(a.shape[0]):
-            if b[i] == a[j]:
-                idxs[g] = j
-                g += 1
-                break
+def _align_index_to(a: tp.Array1d, b: tp.Array1d) -> tp.Array1d:
+    """Return first matching positions using a stable sorted index."""
+    sorter = np.argsort(a, kind="stable")
+    positions = np.searchsorted(a, b, sorter=sorter)
+    if np.any(positions >= len(a)):
+        raise ValueError("Values in second index are not in first index")
+    idxs = sorter[positions]
+    if not np.array_equal(a[idxs], b):
+        raise ValueError("Values in second index are not in first index")
     return idxs
 
 
-def align_index_to(index1: tp.Index, index2: tp.Index) -> pd.IndexSlice:
+def align_index_to(index1: tp.Index, index2: tp.Index) -> tp.Union[slice, tp.Array1d]:
     """Align `index1` to have the same shape as `index2` if they have any levels in common.
 
     Returns index slice for the aligning."""
@@ -273,7 +277,11 @@ def align_index_to(index1: tp.Index, index2: tp.Index) -> pd.IndexSlice:
             name1 = index1.names[i]
             name2 = index2.names[j]
             if name1 == name2:
-                if set(index2.levels[j]).issubset(set(index1.levels[i])):
+                # Level pools can contain unused labels. Missing codes are matched by factorization below.
+                codes1, codes2 = index1.codes[i], index2.codes[j]
+                values1 = set(index1.levels[i].take(np.unique(codes1[codes1 >= 0])))
+                values2 = set(index2.levels[j].take(np.unique(codes2[codes2 >= 0])))
+                if values2.issubset(values1):
                     if i in mapper:
                         raise ValueError(f"There are multiple candidate levels with name {name1} in second index")
                     mapper[i] = j
@@ -283,61 +291,121 @@ def align_index_to(index1: tp.Index, index2: tp.Index) -> pd.IndexSlice:
     if len(mapper) == 0:
         raise ValueError("Can't find common levels to align both indexes")
 
-    # Factorize first to be accepted by Numba
+    # Factorize common levels, including missing values, into comparable integer keys.
     factorized = []
     for k, v in mapper.items():
-        factorized.append(pd.factorize(pd.concat((
-            index1.get_level_values(k).to_series(),
-            index2.get_level_values(v).to_series()
-        )))[0])
+        factorized.append(
+            pd.factorize(pd.concat((index1.get_level_values(k).to_series(), index2.get_level_values(v).to_series())))[
+                0
+            ],
+        )
     stacked = np.transpose(np.stack(factorized))
-    indices1 = stacked[:len(index1)]
-    indices2 = stacked[len(index1):]
+    indices1 = stacked[: len(index1)]
+    indices2 = stacked[len(index1) :]
     if len(np.unique(indices1, axis=0)) != len(indices1):
         raise ValueError("Duplicated values in first index are not allowed")
 
-    # Try to tile
-    if len(index2) % len(index1) == 0:
+    # Tile only non-empty sources; the complete-key lookup rejects targets with no source position.
+    if len(index1) > 0 and len(index2) % len(index1) == 0:
         tile_times = len(index2) // len(index1)
         index1_tiled = np.tile(indices1, (tile_times, 1))
         if np.array_equal(index1_tiled, indices2):
             return pd.IndexSlice[np.tile(np.arange(len(index1)), tile_times)]
 
-    # Do element-wise comparison
+    # Map complete keys back to source positions.
     unique_indices = np.unique(stacked, axis=0, return_inverse=True)[1]
-    unique1 = unique_indices[:len(index1)]
-    unique2 = unique_indices[len(index1):]
-    return pd.IndexSlice[_align_index_to_nb(unique1, unique2)]
+    unique1 = unique_indices[: len(index1)]
+    unique2 = unique_indices[len(index1) :]
+    return pd.IndexSlice[_align_index_to(unique1, unique2)]
 
 
-def align_indexes(indexes: tp.Sequence[tp.Index]) -> tp.List[tp.Index]:
-    """Align multiple indexes to each other."""
+def align_indexes(indexes: tp.Sequence[tp.Index]) -> tp.List[tp.Union[slice, tp.Array1d]]:
+    """Align multiple indexes to the first compatible longest index.
+
+    Equal-length indexes require matching level names in the same order and complete
+    keys that correspond one-to-one under `align_index_to`. MultiIndex levels must have an
+    unambiguous name/value mapping; matching tuple keys alone is insufficient.
+    Flat indexes can align to equivalent one-level MultiIndexes.
+    Incompatible longest indexes retain their original positional order; shorter
+    indexes are aligned afterward.
+
+    Returns one positional indexer per input index."""
     max_len = max(map(len, indexes))
-    indices = []
+    indices = [pd.IndexSlice[:]] * len(indexes)
+    aligned_indexes = list(indexes)
+
+    # Establish the order of each compatible longest group before expanding shorter inputs.
+    for i in range(len(indexes)):
+        if len(indexes[i]) != max_len:
+            continue
+        for j in range(i):
+            if len(indexes[j]) != max_len:
+                continue
+            # Match level names/count, independently of the raw Index/MultiIndex container class.
+            source_index, target_index = indexes[i], aligned_indexes[j]
+            if source_index.names != target_index.names:
+                continue
+            if source_index is target_index:
+                break
+            if (
+                not isinstance(source_index, (pd.MultiIndex, pd.IntervalIndex))
+                and not isinstance(target_index, (pd.MultiIndex, pd.IntervalIndex))
+                and source_index.dtype == target_index.dtype
+                and not source_index.hasnans
+                and not target_index.hasnans
+            ):
+                # Pandas flat indexers avoid building and factorizing one-tuple keys.
+                if source_index.equals(target_index):
+                    break
+                if not source_index.is_unique or not target_index.is_unique:
+                    continue
+                index_slice = source_index.get_indexer(target_index)
+                if np.any(index_slice < 0):
+                    continue
+            else:
+                # Preserve native level-name validation and missing-value normalization.
+                source_keys, target_keys = source_index, target_index
+                if not isinstance(source_keys, pd.MultiIndex):
+                    source_keys = pd.MultiIndex.from_arrays([source_keys])
+                if not isinstance(target_keys, pd.MultiIndex):
+                    target_keys = pd.MultiIndex.from_arrays([target_keys])
+                if not source_keys.isin(target_keys).all():
+                    continue
+                try:
+                    index_slice = align_index_to(source_index, target_index)
+                except ValueError:
+                    continue
+                # Repeated target keys can otherwise drop values despite preserving the length.
+                if not isinstance(index_slice, slice) and len(np.unique(index_slice)) != max_len:
+                    continue
+            indices[i] = index_slice
+            aligned_indexes[i] = indexes[i][index_slice]
+            break
+
     for i in range(len(indexes)):
         index_i = indexes[i]
         if len(index_i) == max_len:
-            indices.append(pd.IndexSlice[:])
+            continue
+        for index_j in aligned_indexes:
+            if len(index_j) == max_len:
+                try:
+                    indices[i] = align_index_to(index_i, index_j)
+                    break
+                except ValueError:
+                    pass
         else:
-            for j in range(len(indexes)):
-                index_j = indexes[j]
-                if len(index_j) == max_len:
-                    try:
-                        indices.append(align_index_to(index_i, index_j))
-                        break
-                    except ValueError:
-                        pass
-            if len(indices) < i + 1:
-                raise ValueError(f"Index at position {i} could not be aligned")
+            raise ValueError(f"Index at position {i} could not be aligned")
     return indices
 
 
 OptionalLevelSequence = tp.Optional[tp.Sequence[tp.Union[None, tp.Level]]]
 
 
-def pick_levels(index: tp.Index,
-                required_levels: OptionalLevelSequence = None,
-                optional_levels: OptionalLevelSequence = None) -> tp.Tuple[tp.List[int], tp.List[int]]:
+def pick_levels(
+    index: tp.Index,
+    required_levels: OptionalLevelSequence = None,
+    optional_levels: OptionalLevelSequence = None,
+) -> tp.Tuple[tp.List[int], tp.List[int]]:
     """Pick optional and required levels and return their indices.
 
     Raises an exception if index has less or more levels than expected."""

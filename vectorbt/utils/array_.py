@@ -1,4 +1,4 @@
-# Copyright (c) 2021 Oleg Polakow. All rights reserved.
+# Copyright (c) 2017-2026 Oleg Polakow. All rights reserved.
 # This code is licensed under Apache 2.0 with Commons Clause license (see LICENSE.md for details)
 
 """Utilities for working with arrays."""
@@ -18,7 +18,7 @@ def is_sorted(a: tp.Array1d) -> np.bool_:
 def is_sorted_nb(a: tp.Array1d) -> bool:
     """Numba-compiled version of `is_sorted`."""
     for i in range(a.size - 1):
-        if a[i + 1] < a[i]:
+        if not a[i] <= a[i + 1]:
             return False
     return True
 
@@ -50,7 +50,7 @@ def get_ranges_arr(starts: tp.ArrayLike, ends: tp.ArrayLike) -> tp.Array1d:
     ends_arr = np.asarray(ends)
     if ends_arr.ndim == 0:
         ends_arr = np.array([ends_arr])
-    starts_arr, end = np.broadcast_arrays(starts_arr, ends_arr)
+    starts_arr, ends_arr = np.broadcast_arrays(starts_arr, ends_arr)
     counts = ends_arr - starts_arr
     counts_csum = counts.cumsum()
     id_arr = np.ones(counts_csum[-1], dtype=int)
@@ -65,16 +65,19 @@ def uniform_summing_to_one_nb(n: int) -> tp.Array1d:
 
     See # https://stackoverflow.com/a/2640067/8141780"""
     rand_floats = np.empty(n + 1, dtype=np.float64)
-    rand_floats[0] = 0.
-    rand_floats[1] = 1.
+    rand_floats[0] = 0.0
+    rand_floats[1] = 1.0
     rand_floats[2:] = np.random.uniform(0, 1, n - 1)
     rand_floats = np.sort(rand_floats)
     rand_floats = rand_floats[1:] - rand_floats[:-1]
     return rand_floats
 
 
-def renormalize(a: tp.MaybeArray[float], from_range: tp.Tuple[float, float],
-                to_range: tp.Tuple[float, float]) -> tp.MaybeArray[float]:
+def renormalize(
+    a: tp.MaybeArray[float],
+    from_range: tp.Tuple[float, float],
+    to_range: tp.Tuple[float, float],
+) -> tp.MaybeArray[float]:
     """Renormalize `a` from one range to another."""
     from_delta = from_range[1] - from_range[0]
     to_delta = to_range[1] - to_range[0]
@@ -124,7 +127,7 @@ def max_rel_rescale(a: tp.Array, to_range: tp.Tuple[float, float]) -> tp.Array:
 @njit(cache=True)
 def rescale_float_to_int_nb(floats: tp.Array, int_range: tp.Tuple[float, float], total: float) -> tp.Array:
     """Rescale a float array into an int array."""
-    ints = np.floor(renormalize_nb(floats, [0., 1.], int_range))
+    ints = np.floor(renormalize_nb(floats, [0.0, 1.0], int_range))
     leftover = int(total - ints.sum())
     for i in range(leftover):
         ints[np.random.choice(len(ints))] += 1

@@ -1,9 +1,16 @@
-# Copyright (c) 2021 Oleg Polakow. All rights reserved.
+# Copyright (c) 2017-2026 Oleg Polakow. All rights reserved.
 # This code is licensed under Apache 2.0 with Commons Clause license (see LICENSE.md for details)
 
-"""Utilities for working with dates and time."""
+"""Utilities for working with dates and time.
 
-import copy
+!!! tip "VectorBT PRO"
+
+    [Numba datetime functions](https://vectorbt.pro/features/tooling/time-series-operations/#numba-datetime)
+    extract time and weekday information from timestamps inside compiled code, for example
+    to restrict calculations to trading hours.
+
+"""
+
 from datetime import datetime, timezone, timedelta, tzinfo, time
 
 import dateparser
@@ -21,6 +28,8 @@ def freq_to_timedelta(arg: tp.FrequencyLike) -> pd.Timedelta:
     if isinstance(arg, str) and not arg[0].isdigit():
         # Otherwise "ValueError: unit abbreviation w/o a number"
         return pd.Timedelta(1, unit=arg)
+    if isinstance(arg, pd.DateOffset):
+        return pd.Timedelta(arg.nanos)
     return pd.Timedelta(arg)
 
 
@@ -82,17 +91,18 @@ def to_timezone(tz: tp.TimezoneLike, to_py_timezone: tp.Optional[bool] = None, *
 
     `**kwargs` are passed to `dateparser.parse`."""
     from vectorbt._settings import settings
-    datetime_cfg = settings['datetime']
+
+    datetime_cfg = settings["datetime"]
 
     if tz is None:
         return get_local_tz()
     if to_py_timezone is None:
-        to_py_timezone = datetime_cfg['to_py_timezone']
+        to_py_timezone = datetime_cfg["to_py_timezone"]
     if isinstance(tz, str):
         try:
             tz = pytz.timezone(tz)
         except pytz.UnknownTimeZoneError:
-            dt = dateparser.parse('now %s' % tz, **kwargs)
+            dt = dateparser.parse("now %s" % tz, **kwargs)
             if dt is not None:
                 tz = dt.tzinfo
     if isinstance(tz, (int, float)):
@@ -106,10 +116,19 @@ def to_timezone(tz: tp.TimezoneLike, to_py_timezone: tp.Optional[bool] = None, *
     raise TypeError("Couldn't parse the timezone")
 
 
-def to_tzaware_datetime(dt_like: tp.DatetimeLike,
-                        naive_tz: tp.Optional[tp.TimezoneLike] = None,
-                        tz: tp.Optional[tp.TimezoneLike] = None,
-                        **kwargs) -> datetime:
+def _fromtimestamp_utc(ts: float) -> datetime:
+    """Convert a Unix timestamp to a UTC datetime, also for negative values.
+
+    `datetime.fromtimestamp` raises `OSError` for negative timestamps on Windows."""
+    return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=ts)
+
+
+def to_tzaware_datetime(
+    dt_like: tp.DatetimeLike,
+    naive_tz: tp.Optional[tp.TimezoneLike] = None,
+    tz: tp.Optional[tp.TimezoneLike] = None,
+    **kwargs,
+) -> datetime:
     """Parse the datetime as a timezone-aware `datetime.datetime`.
 
     See [dateparser docs](http://dateparser.readthedocs.io/en/latest/) for valid string formats and `**kwargs`.
@@ -119,23 +138,46 @@ def to_tzaware_datetime(dt_like: tp.DatetimeLike,
     in `vectorbt._settings.settings`.
     To explicitly convert the datetime to a timezone, use `tz` (uses `to_timezone`)."""
     from vectorbt._settings import settings
-    datetime_cfg = settings['datetime']
+
+    datetime_cfg = settings["datetime"]
 
     if naive_tz is None:
-        naive_tz = datetime_cfg['naive_tz']
+        naive_tz = datetime_cfg["naive_tz"]
     if isinstance(dt_like, float):
-        dt = datetime.fromtimestamp(dt_like, timezone.utc)
+        dt = _fromtimestamp_utc(dt_like)
     elif isinstance(dt_like, int):
         if len(str(dt_like)) > 10:
-            dt = datetime.fromtimestamp(dt_like / 10 ** (len(str(dt_like)) - 10), timezone.utc)
+            dt = _fromtimestamp_utc(dt_like / 10 ** (len(str(dt_like)) - 10))
         else:
-            dt = datetime.fromtimestamp(dt_like, timezone.utc)
+            dt = _fromtimestamp_utc(dt_like)
     elif isinstance(dt_like, str):
         dt = dateparser.parse(dt_like, **kwargs)
     elif isinstance(dt_like, pd.Timestamp):
         dt = dt_like.to_pydatetime()
     elif isinstance(dt_like, np.datetime64):
-        dt = datetime.combine(dt_like.astype(datetime), time())
+        if np.isnat(dt_like):
+            raise ValueError("Couldn't parse the datetime")
+        # Check bounds with Python integers before changing units can overflow.
+        unit, step = np.datetime_data(dt_like.dtype)
+        ticks = int(dt_like.astype(np.int64)) * step
+        if unit in ("Y", "M"):
+            lower = int(np.datetime64("0001", unit).astype(np.int64))
+            upper = int(np.datetime64("10000", unit).astype(np.int64))
+        else:
+            us_per_unit = int(np.timedelta64(1, unit).astype("timedelta64[us]").astype(np.int64))
+            if us_per_unit:
+                ticks *= us_per_unit
+            else:
+                units_per_us = int(np.timedelta64(1, "us").astype(f"timedelta64[{unit}]").astype(np.int64))
+                ticks //= units_per_us
+            lower = int(np.datetime64("0001", "us").astype(np.int64))
+            upper = int(np.datetime64("10000", "us").astype(np.int64))
+        if not lower <= ticks < upper:
+            raise ValueError("Couldn't parse the datetime")
+        # Rebuild from normalized ticks to avoid overflow in NumPy's unit conversion.
+        dt = np.datetime64(ticks, unit if unit in ("Y", "M") else "us").astype("datetime64[us]").astype(datetime)
+        if not isinstance(dt, datetime):
+            raise ValueError("Couldn't parse the datetime")
     else:
         dt = dt_like
 

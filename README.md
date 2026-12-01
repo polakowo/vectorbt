@@ -13,49 +13,137 @@
 
 <p align="center">
     <a href="https://pepy.tech/project/vectorbt" title="Downloads">
-        <img src="https://pepy.tech/badge/vectorbt" />
+        <img src="https://img.shields.io/pepy/dt/vectorbt?label=downloads&color=blue" />
     </a>
     <a href="https://pypi.org/project/vectorbt" title="PyPI">
-        <img src="https://img.shields.io/pypi/v/vectorbt?color=blueviolet" />
+        <img src="https://img.shields.io/pypi/v/vectorbt" />
+    </a>
+    <a href="https://pypi.org/project/vectorbt" title="Supported Python versions">
+        <img src="https://img.shields.io/pypi/pyversions/vectorbt" />
+    </a>
+    <a href="https://hub.docker.com/r/polakowo/vectorbt" title="Docker image version">
+        <img src="https://img.shields.io/docker/v/polakowo/vectorbt?sort=semver&label=docker&color=2496ed&logo=docker&logoColor=white" />
+    </a>
+    <a href="https://hub.docker.com/r/polakowo/vectorbt" title="Docker pulls">
+        <img src="https://img.shields.io/docker/pulls/polakowo/vectorbt?label=docker%20pulls&color=2496ed&logo=docker&logoColor=white" />
+    </a>
+    <a href="https://github.com/polakowo/vectorbt/actions/workflows/tests.yml" title="Tests">
+        <img src="https://img.shields.io/github/actions/workflow/status/polakowo/vectorbt/tests.yml?branch=master&label=tests&logo=githubactions&logoColor=white" />
+    </a>
+    <a href="https://github.com/polakowo/vectorbt/actions/workflows/pypi.yml" title="PyPI release">
+        <img src="https://img.shields.io/github/actions/workflow/status/polakowo/vectorbt/pypi.yml?label=release&logo=githubactions&logoColor=white" />
+    </a>
+    <a href="https://vectorbt.dev/" title="Website">
+        <img src="https://img.shields.io/website?url=https%3A%2F%2Fvectorbt.dev%2F&label=website" />
+    </a>
+    <a href="https://pypi.org/project/vectorbt-rust" title="Rust engine">
+        <img src="https://img.shields.io/pypi/v/vectorbt-rust?label=rust%20engine&color=dea584&logo=rust" />
     </a>
     <a href="https://github.com/polakowo/vectorbt/blob/master/LICENSE.md" title="License">
         <img src="https://img.shields.io/badge/license-Fair%20Code-yellow" />
     </a>
-    <a href="https://codecov.io/gh/polakowo/vectorbt" title="codecov">
-        <img src="https://codecov.io/gh/polakowo/vectorbt/branch/master/graph/badge.svg?token=YTLNAI7PS3" />
-    </a>
-    <a href="https://vectorbt.dev/" title="Website">
-        <img src="https://img.shields.io/website?url=https://vectorbt.dev/" />
-    </a>
-    <a href="https://mybinder.org/v2/gh/polakowo/vectorbt/HEAD?urlpath=lab" title="Launch Binder">
-        <img src="https://img.shields.io/badge/launch-binder-d6604a" />
-    </a>
-    <a href="https://gitter.im/vectorbt/community?utm_source=badge&utm_medium=badge&utm_campaign=pr-badge&utm_content=badge" title="Join the chat">
-        <img src="https://badges.gitter.im/vectorbt.svg" />
-    </a>
 </p>
 
 <p align="center">
-    <a href="https://pypi.org/project/vectorbt" title="Supported Python versions">
-        <img src="https://img.shields.io/pypi/pyversions/vectorbt.svg?logo=python&logoColor=white" />
-    </a>
+    <a href="https://github.com/polakowo/vectorbt/blob/master/README.zh-CN.md">简体中文</a> / <b>English</b> |
+    <a href="#features">Features</a> ·
+    <a href="#installation">Installation</a> ·
+    <a href="#examples">Examples</a> ·
+    <a href="#links">Links</a>
 </p>
 
-Test thousands of trading ideas in seconds, analyze portfolios across markets and timeframes, and uncover what works with minimal code. VectorBT is the open-source, community edition of [VectorBT PRO](https://vectorbt.pro/), a state-of-the-art hybrid backtesting library.
+<h2 align="center">Trading research at scale.</h2>
+
+<p align="center">VectorBT is a Python toolkit for trading research. Explore market data, build indicators and signals, and compare thousands of ideas across assets and timeframes. NumPy arrays, Numba acceleration, and an optional Rust engine let you run large experiments in a few lines of Python.</p>
+
+---
+
+Move from exploring price patterns to evaluating strategies in one workflow. Inspect trades, fees, drawdowns, and portfolio performance, then explore the results with interactive charts. Built for traders, researchers, and AI agents, VectorBT brings data analysis, strategy simulation, and visualization together in a composable Python API.
+
+VectorBT is the open-source community edition of [VectorBT PRO](https://vectorbt.pro/).
+PRO extends the library with parallelization, additional data integrations, portfolio optimization,
+pattern recognition, event projections, limit orders, leverage, and over 100 other features,
+with new features added weekly.
+
+See [VectorBT vs PRO](https://vectorbt.dev/getting-started/upgrade/) or browse
+[PRO feature examples](https://vectorbt.pro/features/).
 
 ## Features
 
-- Fast, vectorized backtesting and strategy research on pandas/NumPy, accelerated with Numba
-- Pandas-native API with custom accessors and high-performance operations
-- Flexible broadcasting for multi-asset analysis and large parameter sweeps
-- Rich indicator ecosystem with support for custom indicators and popular TA libraries (TA-Lib, Pandas TA, etc.)
-- Portfolio backtesting with trades, positions, drawdowns, and performance analysis (incl. QuantStats)
-- Signal-based tooling for generation, ranking, mapping, and distribution analysis
-- Built-in data access (Yahoo Finance, CCXT, Alpaca, etc.), preprocessing, and random data generation
-- Robustness testing, walk-forward optimization, and label generation for ML workflows
-- Interactive visualization with Plotly, Jupyter widgets, and browser-friendly dashboards
-- Automation support for scheduled updates and Telegram notifications
-- Composable Python API suitable for rapid experimentation and AI agent-driven workflows
+<table>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Fast, vectorized backtesting</h3>
+      <p>Research strategies at scale with pandas, NumPy, and Numba.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#fast-vectorized-backtesting">Backtesting examples →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Optional Rust engine</h3>
+      <p>Use precompiled kernels for supported operations without JIT compilation.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#optional-rust-engine">Rust engine →</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Pandas-native API</h3>
+      <p>Work with custom accessors and high-performance operations directly on pandas objects.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#pandas-native-api">Pandas integration →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Flexible broadcasting</h3>
+      <p>Analyze multiple assets and sweep large parameter grids with flexible array broadcasting.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#flexible-broadcasting">Broadcasting API →</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Rich indicator ecosystem</h3>
+      <p>Build custom indicators and use integrations for TA-Lib, Pandas TA, and more.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#rich-indicator-ecosystem">Indicator features →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Portfolio backtesting</h3>
+      <p>Analyze trades, drawdowns, and performance, with QuantStats integration.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#portfolio-backtesting">Portfolio analysis →</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Signal tooling</h3>
+      <p>Generate, rank, map, and analyze the distribution of trading signals.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#signal-tooling">Signal features →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Built-in data access</h3>
+      <p>Fetch market data, preprocess it, and generate synthetic time series.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#built-in-data-access">Data features →</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Robustness testing</h3>
+      <p>Run walk-forward optimization and generate labels for machine learning workflows.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#robustness-testing">Robustness testing →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Interactive visualization</h3>
+      <p>Explore results with Plotly charts, Jupyter widgets, and browser dashboards.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#interactive-visualization">Plotting features →</a></p>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" valign="top">
+      <h3>Automation tools</h3>
+      <p>Schedule data updates and send Telegram notifications.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#automation-tools">Scheduling and notifications →</a></p>
+    </td>
+    <td width="50%" valign="top">
+      <h3>Composable Python API</h3>
+      <p>Combine building blocks for rapid experimentation and AI agent-driven workflows.</p>
+      <p><a href="https://vectorbt.dev/getting-started/features/#composable-python-api">Python workflows →</a></p>
+    </td>
+  </tr>
+</table>
 
 ## Installation
 
@@ -63,17 +151,27 @@ Test thousands of trading ideas in seconds, analyze portfolios across markets an
 pip install -U vectorbt
 ```
 
-To install optional dependencies as well:
+To install the optional Rust engine:
+
+```sh
+pip install -U "vectorbt[rust]"
+```
+
+To install all optional integrations (TA-Lib, Pandas TA, etc.):
 
 ```sh
 pip install -U "vectorbt[full]"
 ```
 
-## Usage
+To install all optional integrations together with the Rust engine:
 
-VectorBT lets you backtest strategies in just a few lines of Python.
+```sh
+pip install -U "vectorbt[full,rust]"
+```
 
-* Profit from investing $100 in Bitcoin since 2014:
+## Examples
+
+### Invest $100 in Bitcoin since 2014
 
 ```python
 import vectorbt as vbt
@@ -85,11 +183,13 @@ pf = vbt.Portfolio.from_holding(price, init_cash=100)
 print(pf.total_profit())
 ```
 
-```plaintext
+Output:
+
+```text
 19501.10906763755
 ```
 
-* Buy when the 10-day SMA crosses above the 50-day SMA, and sell on the opposite crossover:
+### Trade a dual-SMA crossover strategy
 
 ```python
 fast_ma = vbt.MA.run(price, 10)
@@ -101,11 +201,20 @@ pf = vbt.Portfolio.from_signals(price, entries, exits, init_cash=100)
 print(pf.total_profit())
 ```
 
-```plaintext
+Output:
+
+```text
 34417.80960086067
 ```
 
-* Generate 1,000 strategies with random signals and test them on BTC and ETH:
+> [!TIP]
+> **VectorBT PRO**
+>
+> Simulate [limit orders](https://vectorbt.pro/features/backtesting/orders-and-execution/#limit-orders),
+> use [leverage](https://vectorbt.pro/features/backtesting/fees-slippage-and-leverage/#leverage), and model futures with
+> [contract multipliers](https://vectorbt.pro/features/backtesting/fees-slippage-and-leverage/#contract-multiplier).
+
+### Generate 1,000 random strategies
 
 ```python
 import numpy as np
@@ -122,9 +231,11 @@ fig = mean_expectancy.unstack().vbt.scatterplot(xaxis_title="randnx_n", yaxis_ti
 fig.show()
 ```
 
-![](https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_rand_scatter.svg)
+Output:
 
-* For hyperparameter optimization fans: test 10,000 window combinations of a dual-SMA crossover strategy on BTC, ETH, and XRP:
+<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_rand_scatter.svg" alt="Random-strategy mean trade expectancy" />
+
+### Test 10,000 dual-SMA window combinations
 
 ```python
 symbols = ["BTC-USD", "ETH-USD", "XRP-USD"]
@@ -139,20 +250,37 @@ exits = fast_ma.ma_crossed_below(slow_ma)
 pf = vbt.Portfolio.from_signals(price, entries, exits, size=np.inf, fees=0.001, freq="1D")
 
 fig = pf.total_return().vbt.heatmap(
-    x_level="fast_window", y_level="slow_window", slider_level="symbol", symmetric=True,
-    trace_kwargs=dict(colorbar=dict(title="Total return", tickformat="%")))
+    x_level="fast_window",
+    y_level="slow_window",
+    slider_level="symbol",
+    symmetric=True,
+    trace_kwargs=dict(colorbar=dict(title="Total return", tickformat="%")),
+)
 fig.show()
 ```
 
-<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_dmac_heatmap.gif">
+Output:
 
-Inspect any strategy configuration by indexing with pandas:
+<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_dmac_heatmap.gif" alt="Dual-SMA window combinations across assets" />
+
+> [!TIP]
+> **VectorBT PRO**
+>
+> Use [random search](https://vectorbt.pro/features/optimization/strategy-optimization/#random-search) to sample a large
+> parameter grid, or [conditional parameters](https://vectorbt.pro/features/optimization/strategy-optimization/#conditional-parameters)
+> to exclude combinations such as a fast MA window longer than the slow MA window. The
+> [cross-validation tutorial](https://vectorbt.pro/tutorials/cross-validation/)
+> shows how to select parameters on training data and evaluate them on later periods.
+
+### Inspect any strategy configuration
 
 ```python
 print(pf[(10, 20, "ETH-USD")].stats())
 ```
 
-```plaintext
+Output:
+
+```text
 Start                          2017-11-09 00:00:00+00:00
 End                            2026-01-03 00:00:00+00:00
 Period                                2978 days 00:00:00
@@ -184,17 +312,19 @@ Sortino Ratio                                   1.301377
 Name: (10, 20, ETH-USD), dtype: object
 ```
 
-Same goes for plotting:
+### Plot any strategy configuration
 
 ```python
 pf[(10, 20, "ETH-USD")].plot().show()
 ```
 
-![](https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_dmac_portfolio.svg)
+Output:
 
-It's not all about backtesting! VectorBT can also help with financial data analysis and visualization.
+<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/readme-portfolio.gif" alt="Inspecting trades, zooming, and toggling the portfolio benchmark" />
 
-* Create a GIF that animates Bollinger Bands %B and bandwidth across multiple symbols:
+### Animate Bollinger Bands across multiple symbols
+
+VectorBT goes beyond backtesting, with tools for financial data analysis and visualization:
 
 ```python
 symbols = ["BTC-USD", "ETH-USD", "XRP-USD"]
@@ -202,40 +332,54 @@ data = vbt.YFData.download(symbols, period="6mo", missing_index="drop")
 price = data.get("Close")
 bbands = vbt.BBANDS.run(price)
 
+
 def plot(index, bbands):
     bbands = bbands.loc[index]
     fig = vbt.make_subplots(
-        rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.15,
-        subplot_titles=("%B", "Bandwidth"))
+        rows=2, cols=1, shared_xaxes=True, vertical_spacing=0.15, subplot_titles=("%B", "Bandwidth")
+    )
     fig.update_layout(showlegend=False, width=750, height=400)
     bbands.percent_b.vbt.ts_heatmap(
-        trace_kwargs=dict(zmin=0, zmid=0.5, zmax=1, colorscale="Spectral", colorbar=dict(
-            y=(fig.layout.yaxis.domain[0] + fig.layout.yaxis.domain[1]) / 2, len=0.5
-        )), add_trace_kwargs=dict(row=1, col=1), fig=fig)
+        trace_kwargs=dict(
+            zmin=0,
+            zmid=0.5,
+            zmax=1,
+            colorscale="Spectral",
+            colorbar=dict(y=(fig.layout.yaxis.domain[0] + fig.layout.yaxis.domain[1]) / 2, len=0.5),
+        ),
+        add_trace_kwargs=dict(row=1, col=1),
+        fig=fig,
+    )
     bbands.bandwidth.vbt.ts_heatmap(
-        trace_kwargs=dict(colorbar=dict(
-            y=(fig.layout.yaxis2.domain[0] + fig.layout.yaxis2.domain[1]) / 2, len=0.5
-        )), add_trace_kwargs=dict(row=2, col=1), fig=fig)
+        trace_kwargs=dict(colorbar=dict(y=(fig.layout.yaxis2.domain[0] + fig.layout.yaxis2.domain[1]) / 2, len=0.5)),
+        add_trace_kwargs=dict(row=2, col=1),
+        fig=fig,
+    )
     return fig
 
-vbt.save_animation("bbands.gif", bbands.wrapper.index, plot, bbands, delta=90, step=3, fps=3)
+
+vbt.save_animation(
+    "bbands.gif", bbands.wrapper.index, plot, bbands, delta=90, step=3, fps=3, writer_kwargs=dict(loop=0)
+)
 ```
 
-```plaintext
+Output:
+
+```text
 100%|██████████| 31/31 [00:21<00:00,  1.21it/s]
 ```
 
-<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_bbands.gif">
+<img width="750" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/usage_bbands.gif" alt="Rolling Bollinger Bands percent-B and bandwidth heatmaps" />
 
-This is just the tip of the iceberg. Visit the [website](https://vectorbt.dev/) to learn more.
+Visit the [website](https://vectorbt.dev/) for more examples, documentation, and guides.
 
-## Apps
+## Example apps
 
-### Candlestick Patterns ([here](https://github.com/polakowo/vectorbt/blob/master/apps/candlestick-patterns/))
+### [Candlestick Patterns](https://github.com/polakowo/vectorbt/blob/master/apps/candlestick-patterns/)
 
-Explore candlestick-pattern signals interactively and backtest them with VectorBT.
+Explore candlestick patterns interactively and backtest their signals with VectorBT.
 
-[![teaser.png](https://raw.githubusercontent.com/polakowo/vectorbt/master/apps/candlestick-patterns/assets/teaser.png)](https://github.com/polakowo/vectorbt/blob/master/apps/candlestick-patterns/)
+<img width="900" src="https://raw.githubusercontent.com/polakowo/vectorbt/master/docs/docs/assets/images/readme-candlestick.gif" alt="Exploring candlestick patterns, inspecting trades, and comparing strategy statistics in the app" />
 
 ## Links
 
@@ -247,18 +391,32 @@ Explore candlestick-pattern signals interactively and backtest them with VectorB
 
 This work is [fair-code](http://faircode.io/) distributed under the [Apache 2.0 with Commons Clause](https://github.com/polakowo/vectorbt/blob/master/LICENSE.md) license.
 
-The source code is open, and everyone (individuals and organizations) may use it for free. However, you may not sell products or services that are primarily this software.
+The source code is publicly available, and everyone (individuals and organizations) may use it for free. However, you may not sell products or services that are primarily this software.
 
 If you have questions or want to request a license exception, please [contact the author](mailto:olegpolakow@vectorbt.pro).
 
 Installing optional dependencies may be subject to a more restrictive license.
 
-## Star history
+## Contributors
 
-[![Star History Chart](https://api.star-history.com/svg?repos=polakowo/vectorbt&type=Timeline)](https://star-history.com/#polakowo/vectorbt&Timeline)
+Thanks to everyone who has contributed to VectorBT!
+
+<a href="https://github.com/polakowo/vectorbt/graphs/contributors">
+  <img src="https://contrib.rocks/image?repo=polakowo/vectorbt" alt="VectorBT contributors" />
+</a>
+
+## Star History
+
+<a href="https://www.star-history.com/?repos=polakowo%2Fvectorbt&type=timeline&legend=top-left">
+ <picture>
+   <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/chart?repos=polakowo/vectorbt&type=timeline&theme=dark&legend=top-left&sealed_token=482an5rek002Q4c3VCaRd7goV3LwR6GP6m56UOqTunBJKoEq19_RkbQldrL-OP4f5XnDtU9tOOTrs-NTtnqFoQoUZJdWPQEQ-eO2q1McxpYu-STLc1fj9tY60p-spkcSQ9bxs7WJkumrqYI1LSc3mBd7CIu2K7IuYNAgv1pYuFJOQaN1yD5p3wWNgcFM" />
+   <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/chart?repos=polakowo/vectorbt&type=timeline&legend=top-left&sealed_token=482an5rek002Q4c3VCaRd7goV3LwR6GP6m56UOqTunBJKoEq19_RkbQldrL-OP4f5XnDtU9tOOTrs-NTtnqFoQoUZJdWPQEQ-eO2q1McxpYu-STLc1fj9tY60p-spkcSQ9bxs7WJkumrqYI1LSc3mBd7CIu2K7IuYNAgv1pYuFJOQaN1yD5p3wWNgcFM" />
+   <img alt="Star History Chart" src="https://api.star-history.com/chart?repos=polakowo/vectorbt&type=timeline&legend=top-left&sealed_token=482an5rek002Q4c3VCaRd7goV3LwR6GP6m56UOqTunBJKoEq19_RkbQldrL-OP4f5XnDtU9tOOTrs-NTtnqFoQoUZJdWPQEQ-eO2q1McxpYu-STLc1fj9tY60p-spkcSQ9bxs7WJkumrqYI1LSc3mBd7CIu2K7IuYNAgv1pYuFJOQaN1yD5p3wWNgcFM" />
+ </picture>
+</a>
 
 ## Disclaimer
 
 This software is for educational purposes only. Do not risk money you cannot afford to lose.
 
-USE THE SOFTWARE AT YOUR OWN RISK. THE AUTHORS AND ALL AFFILIATES ASSUME NO RESPONSIBILITY FOR YOUR TRADING RESULTS.
+Use the software at your own risk. The authors and affiliates assume no responsibility for your trading results.

@@ -1,0 +1,23 @@
+[package]
+name = "vectorbt-rust"
+version = "1.2.2"
+edition = "2021"
+description = "Rust-accelerated kernels for vectorbt"
+license = "Apache-2.0 WITH Commons-Clause-1.0"
+
+[lib]
+name = "vectorbt_rust"
+crate-type = ["cdylib"]
+
+[dependencies]
+pyo3 = { version = "0.29", features = ["extension-module"] }
+numpy = "0.29"
+ndarray = "0.17"
+rand = "0.10"
+rand_chacha = "0.10"
+
+[profile.release]
+lto = true
+codegen-units = 1
+opt-level = 3
+strip = true

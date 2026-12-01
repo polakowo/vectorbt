@@ -1,4 +1,4 @@
-# Copyright (c) 2021 Oleg Polakow. All rights reserved.
+# Copyright (c) 2017-2026 Oleg Polakow. All rights reserved.
 # This code is licensed under Apache 2.0 with Commons Clause license (see LICENSE.md for details)
 
 """Numba-compiled functions.
@@ -20,22 +20,25 @@ array([nan, 1.5, 2.5, 3.5])
 
 !!! note
     vectorbt treats matrices as first-class citizens and expects input arrays to be
-    2-dim, unless function has suffix `_1d` or is meant to be input to another function. 
+    2-dim, unless function has suffix `_1d` or is meant to be input to another function.
     Data is processed along index (axis 0).
-    
+
     Rolling functions with `minp=None` have `min_periods` set to the window size.
-    
+
     All functions passed as argument should be Numba-compiled."""
 
 import numpy as np
 from numba import njit
-from numba.extending import overload
 from numba.core.types import Type, Omitted
+from numba.extending import overload
 from numba.np.numpy_support import as_dtype
 from numba.typed import Dict
 
 from vectorbt import _typing as tp
 from vectorbt.generic.enums import RangeStatus, DrawdownStatus, range_dt, drawdown_dt
+
+_INV_COND_TOL = np.finfo(np.float64).eps * 1e3
+_ROLLING_EXTREMUM_SCAN_WINDOW = 10
 
 
 @njit(cache=True)
@@ -370,12 +373,35 @@ def fshift_nb(arr: tp.Array2d, n: int = 1, fill_value: tp.Scalar = np.nan) -> tp
 
 @njit(cache=True)
 def diff_1d_nb(a: tp.Array1d, n: int = 1) -> tp.Array1d:
-    """Return the 1-th discrete difference.
+    """Return the discrete difference over `n` positions.
 
-    Numba equivalent to `pd.Series(a).diff()`."""
+    Numba equivalent to `pd.Series(a).diff(n)`.
+
+    !!! warning
+        Negative `n` compares with future rows."""
     out = np.empty_like(a, dtype=np.float64)
-    out[:n] = np.nan
-    out[n:] = a[n:] - a[:-n]
+    if n <= -a.shape[0]:
+        # No valid pair; avoid negating a potentially minimum signed integer.
+        out[:] = np.nan
+    elif n < 0:
+        out[n:] = np.nan
+        if a.dtype == np.dtype("int8") or a.dtype == np.dtype("int16"):
+            # The same promotion is needed when subtracting a future observation.
+            for i in range(a.shape[0] + n):
+                out[i] = np.float64(a[i]) - np.float64(a[i - n])
+        else:
+            out[:n] = a[:n] - a[-n:]
+    elif n == 0:
+        # Self-subtraction retains NaN/inf semantics, unlike filling with zeros.
+        out[:] = a - a
+    else:
+        out[:n] = np.nan
+        if a.dtype == np.dtype("int8") or a.dtype == np.dtype("int16"):
+            # Promote narrow signed operands before subtraction can overflow.
+            for i in range(n, a.shape[0]):
+                out[i] = np.float64(a[i]) - np.float64(a[i - n])
+        else:
+            out[n:] = a[n:] - a[:-n]
     return out
 
 
@@ -390,12 +416,25 @@ def diff_nb(a: tp.Array2d, n: int = 1) -> tp.Array2d:
 
 @njit(cache=True)
 def pct_change_1d_nb(a: tp.Array1d, n: int = 1) -> tp.Array1d:
-    """Return the percentage change.
+    """Return the fractional change over `n` positions.
 
-    Numba equivalent to `pd.Series(a).pct_change()`."""
+    Numba equivalent to `pd.Series(a).pct_change(n, fill_method=None)`.
+
+    !!! warning
+        Negative `n` compares with future rows."""
     out = np.empty_like(a, dtype=np.float64)
-    out[:n] = np.nan
-    out[n:] = a[n:] / a[:-n] - 1
+    if n <= -a.shape[0]:
+        # No valid pair; avoid negating a potentially minimum signed integer.
+        out[:] = np.nan
+    elif n < 0:
+        out[n:] = np.nan
+        out[:n] = a[:n] / a[-n:] - 1
+    elif n == 0:
+        # Self-division must still produce NaN for zero, NaN, and infinite values.
+        out[:] = a / a - 1
+    else:
+        out[:n] = np.nan
+        out[n:] = a[n:] / a[:-n] - 1
     return out
 
 
@@ -643,6 +682,62 @@ def nanstd_nb(a: tp.Array2d, ddof: int = 0) -> tp.Array1d:
 
 
 @njit(cache=True)
+def _rolling_extremum_1d_nb(a: tp.Array1d, window: int, minp: int, is_max: bool) -> tp.Array1d:
+    """Return rolling min or max.
+
+    Uses a monotonic deque, which runs in O(n) regardless of `window`; small windows use
+    a direct scan instead, which is faster there. Ties are resolved like a naive scan seeded
+    with the current element: the current element if it is extremal, else the earliest one."""
+    n = a.shape[0]
+    out = np.empty_like(a, dtype=np.float64)
+    if window <= _ROLLING_EXTREMUM_SCAN_WINDOW:
+        # A direct scan is faster than the deque for small windows
+        for i in range(n):
+            best = a[i]
+            cnt = 0
+            for j in range(max(i - window + 1, 0), i + 1):
+                if np.isnan(a[j]):
+                    continue
+                if np.isnan(best) or (a[j] > best if is_max else a[j] < best):
+                    best = a[j]
+                cnt += 1
+            if cnt < minp:
+                out[i] = np.nan
+            else:
+                out[i] = best
+        return out
+    # Indices are pushed in increasing order and never revisited, so a flat buffer suffices
+    deque = np.empty(n, dtype=np.int64)
+    head = 0
+    tail = 0
+    cnt = 0
+    for i in range(n):
+        if i >= window:
+            if not np.isnan(a[i - window]):
+                cnt -= 1
+            if head < tail and deque[head] == i - window:
+                head += 1
+        if not np.isnan(a[i]):
+            cnt += 1
+            if is_max:
+                while head < tail and a[deque[tail - 1]] < a[i]:
+                    tail -= 1
+            else:
+                while head < tail and a[deque[tail - 1]] > a[i]:
+                    tail -= 1
+            deque[tail] = i
+            tail += 1
+        if cnt < minp or head == tail:
+            out[i] = np.nan
+        elif a[i] == a[deque[head]]:
+            # Prefer the current element on ties (matters for signed zeros)
+            out[i] = a[i]
+        else:
+            out[i] = a[deque[head]]
+    return out
+
+
+@njit(cache=True)
 def rolling_min_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None) -> tp.Array1d:
     """Return rolling min.
 
@@ -651,21 +746,7 @@ def rolling_min_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None)
         minp = window
     if minp > window:
         raise ValueError("minp must be <= window")
-    out = np.empty_like(a, dtype=np.float64)
-    for i in range(a.shape[0]):
-        minv = a[i]
-        cnt = 0
-        for j in range(max(i - window + 1, 0), i + 1):
-            if np.isnan(a[j]):
-                continue
-            if np.isnan(minv) or a[j] < minv:
-                minv = a[j]
-            cnt += 1
-        if cnt < minp:
-            out[i] = np.nan
-        else:
-            out[i] = minv
-    return out
+    return _rolling_extremum_1d_nb(a, window, minp, False)
 
 
 @njit(cache=True)
@@ -686,21 +767,7 @@ def rolling_max_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None)
         minp = window
     if minp > window:
         raise ValueError("minp must be <= window")
-    out = np.empty_like(a, dtype=np.float64)
-    for i in range(a.shape[0]):
-        maxv = a[i]
-        cnt = 0
-        for j in range(max(i - window + 1, 0), i + 1):
-            if np.isnan(a[j]):
-                continue
-            if np.isnan(maxv) or a[j] > maxv:
-                maxv = a[j]
-            cnt += 1
-        if cnt < minp:
-            out[i] = np.nan
-        else:
-            out[i] = maxv
-    return out
+    return _rolling_extremum_1d_nb(a, window, minp, True)
 
 
 @njit(cache=True)
@@ -756,44 +823,105 @@ def rolling_mean_nb(a: tp.Array2d, window: int, minp: tp.Optional[int] = None) -
 
 
 @njit(cache=True)
+def _add_var_nb(
+    val: float,
+    nobs: float,
+    mean: float,
+    m2: float,
+    compensation: float,
+    numerically_unstable: bool,
+) -> tp.Tuple:
+    """Add a value to a rolling variance state."""
+    if np.isnan(val):
+        return nobs, mean, m2, compensation, numerically_unstable
+    prev_m2 = m2
+    nobs += 1
+    prev_mean = mean - compensation
+    y = val - compensation
+    delta = y - mean
+    compensation = delta + mean - y
+    mean += delta / nobs
+    m2 += (val - prev_mean) * (val - mean)
+    if prev_m2 * _INV_COND_TOL > m2:
+        numerically_unstable = True
+    return nobs, mean, m2, compensation, numerically_unstable
+
+
+@njit(cache=True)
+def _remove_var_nb(
+    val: float,
+    nobs: float,
+    mean: float,
+    m2: float,
+    compensation: float,
+    numerically_unstable: bool,
+) -> tp.Tuple:
+    """Remove a value from a rolling variance state."""
+    if np.isnan(val):
+        return nobs, mean, m2, compensation, numerically_unstable
+    prev_m2 = m2
+    nobs -= 1
+    if nobs:
+        prev_mean = mean - compensation
+        y = val - compensation
+        delta = y - mean
+        compensation = delta + mean - y
+        mean -= delta / nobs
+        m2 -= (val - prev_mean) * (val - mean)
+        if prev_m2 * _INV_COND_TOL > m2:
+            numerically_unstable = True
+    else:
+        mean = 0.0
+        m2 = 0.0
+        numerically_unstable = False
+    return nobs, mean, m2, compensation, numerically_unstable
+
+
+@njit(cache=True)
 def rolling_std_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None, ddof: int = 0) -> tp.Array1d:
     """Return rolling standard deviation.
 
-    Numba equivalent to `pd.Series(a).rolling(window, min_periods=minp).std(ddof=ddof)`."""
+    Numba equivalent to `pd.Series(a).rolling(window, min_periods=minp).std(ddof=ddof)`.
+
+    Uses pandas' Kahan-compensated Welford algorithm for numerical stability."""
     if minp is None:
         minp = window
     if minp > window:
         raise ValueError("minp must be <= window")
+    minp = max(minp, 1)
     out = np.empty_like(a, dtype=np.float64)
-    cumsum_arr = np.zeros_like(a)
-    cumsum = 0
-    cumsum_sq_arr = np.zeros_like(a)
-    cumsum_sq = 0
-    nancnt_arr = np.zeros_like(a)
-    nancnt = 0
+    mean = 0.0
+    m2 = 0.0
+    nobs = 0.0
+    compensation_add = 0.0
+    compensation_remove = 0.0
+    numerically_unstable = False
     for i in range(a.shape[0]):
-        if np.isnan(a[i]):
-            nancnt = nancnt + 1
+        requires_recompute = i == 0 or window == 0
+        if not requires_recompute:
+            if i >= window:
+                nobs, mean, m2, compensation_remove, numerically_unstable = _remove_var_nb(
+                    a[i - window], nobs, mean, m2, compensation_remove, numerically_unstable
+                )
+            nobs, mean, m2, compensation_add, numerically_unstable = _add_var_nb(
+                a[i], nobs, mean, m2, compensation_add, numerically_unstable
+            )
+        if requires_recompute or numerically_unstable:
+            mean = 0.0
+            m2 = 0.0
+            nobs = 0.0
+            compensation_add = 0.0
+            compensation_remove = 0.0
+            start = max(0, i - window + 1)
+            for j in range(start, i + 1):
+                nobs, mean, m2, compensation_add, numerically_unstable = _add_var_nb(
+                    a[j], nobs, mean, m2, compensation_add, numerically_unstable
+                )
+            numerically_unstable = False
+        if nobs >= minp and nobs > ddof:
+            out[i] = np.sqrt(m2 / (nobs - ddof))
         else:
-            cumsum = cumsum + a[i]
-            cumsum_sq = cumsum_sq + a[i] ** 2
-        nancnt_arr[i] = nancnt
-        cumsum_arr[i] = cumsum
-        cumsum_sq_arr[i] = cumsum_sq
-        if i < window:
-            window_len = i + 1 - nancnt
-            window_cumsum = cumsum
-            window_cumsum_sq = cumsum_sq
-        else:
-            window_len = window - (nancnt - nancnt_arr[i - window])
-            window_cumsum = cumsum - cumsum_arr[i - window]
-            window_cumsum_sq = cumsum_sq - cumsum_sq_arr[i - window]
-        if window_len < minp or window_len == ddof:
             out[i] = np.nan
-        else:
-            mean = window_cumsum / window_len
-            out[i] = np.sqrt(np.abs(window_cumsum_sq - 2 * window_cumsum *
-                                    mean + window_len * mean ** 2) / (window_len - ddof))
     return out
 
 
@@ -822,18 +950,18 @@ def ewm_mean_1d_nb(a: tp.Array1d, span: int, minp: int = 0, adjust: bool = False
     if N == 0:
         return out
     com = (span - 1) / 2.0
-    alpha = 1. / (1. + com)
-    old_wt_factor = 1. - alpha
-    new_wt = 1. if adjust else alpha
+    alpha = 1.0 / (1.0 + com)
+    old_wt_factor = 1.0 - alpha
+    new_wt = 1.0 if adjust else alpha
     weighted_avg = a[0]
-    is_observation = (weighted_avg == weighted_avg)
+    is_observation = weighted_avg == weighted_avg
     nobs = int(is_observation)
     out[0] = weighted_avg if (nobs >= minp) else np.nan
-    old_wt = 1.
+    old_wt = 1.0
 
     for i in range(1, N):
         cur = a[i]
-        is_observation = (cur == cur)
+        is_observation = cur == cur
         nobs += is_observation
         if weighted_avg == weighted_avg:
             old_wt *= old_wt_factor
@@ -844,7 +972,7 @@ def ewm_mean_1d_nb(a: tp.Array1d, span: int, minp: int = 0, adjust: bool = False
                 if adjust:
                     old_wt += new_wt
                 else:
-                    old_wt = 1.
+                    old_wt = 1.0
         elif is_observation:
             weighted_avg = cur
         out[i] = weighted_avg if (nobs >= minp) else np.nan
@@ -862,9 +990,13 @@ def ewm_mean_nb(a: tp.Array2d, span: int, minp: int = 0, adjust: bool = False) -
 
 @njit(cache=True)
 def ewm_std_1d_nb(a: tp.Array1d, span: int, minp: int = 0, adjust: bool = False, ddof: int = 0) -> tp.Array1d:
-    """Return exponential weighted standard deviation.
+    """Return exponentially weighted standard deviation.
 
-    Numba equivalent to `pd.Series(a).ewm(span=span, min_periods=minp).std(ddof=ddof)`.
+    For `ddof=0`, matches pandas EWM standard deviation with `bias=True`;
+    for `ddof=1`, matches `bias=False`, with the same `span`, `minp`, and `adjust`.
+    For other values, multiply the weighted population variance by
+    `n_eff / (n_eff - ddof)`, where `n_eff` is the effective weighted sample size.
+    Return NaN when `n_eff <= ddof`.
 
     Adaptation of `pd._libs.window.aggregations.window_aggregations.ewmcov` with default arguments."""
     if minp is None:
@@ -876,30 +1008,30 @@ def ewm_std_1d_nb(a: tp.Array1d, span: int, minp: int = 0, adjust: bool = False,
     if N == 0:
         return out
     com = (span - 1) / 2.0
-    alpha = 1. / (1. + com)
-    old_wt_factor = 1. - alpha
-    new_wt = 1. if adjust else alpha
+    alpha = 1.0 / (1.0 + com)
+    old_wt_factor = 1.0 - alpha
+    new_wt = 1.0 if adjust else alpha
     mean_x = a[0]
     mean_y = a[0]
-    is_observation = ((mean_x == mean_x) and (mean_y == mean_y))
+    is_observation = (mean_x == mean_x) and (mean_y == mean_y)
     nobs = int(is_observation)
     if not is_observation:
         mean_x = np.nan
         mean_y = np.nan
-    out[0] = np.nan
-    cov = 0.
-    sum_wt = 1.
-    sum_wt2 = 1.
-    old_wt = 1.
+    out[0] = 0.0 if np.isfinite(a[0]) and nobs >= minp and ddof < 1 else np.nan
+    cov = 0.0
+    sum_wt = 1.0
+    sum_wt2 = 1.0
+    old_wt = 1.0
 
     for i in range(1, N):
         cur_x = a[i]
         cur_y = a[i]
-        is_observation = ((cur_x == cur_x) and (cur_y == cur_y))
+        is_observation = (cur_x == cur_x) and (cur_y == cur_y)
         nobs += is_observation
         if mean_x == mean_x:
             sum_wt *= old_wt_factor
-            sum_wt2 *= (old_wt_factor * old_wt_factor)
+            sum_wt2 *= old_wt_factor * old_wt_factor
             old_wt *= old_wt_factor
             if is_observation:
                 old_mean_x = mean_x
@@ -907,35 +1039,36 @@ def ewm_std_1d_nb(a: tp.Array1d, span: int, minp: int = 0, adjust: bool = False,
 
                 # avoid numerical errors on constant series
                 if mean_x != cur_x:
-                    mean_x = ((old_wt * old_mean_x) +
-                              (new_wt * cur_x)) / (old_wt + new_wt)
+                    mean_x = ((old_wt * old_mean_x) + (new_wt * cur_x)) / (old_wt + new_wt)
 
                 # avoid numerical errors on constant series
                 if mean_y != cur_y:
-                    mean_y = ((old_wt * old_mean_y) +
-                              (new_wt * cur_y)) / (old_wt + new_wt)
-                cov = ((old_wt * (cov + ((old_mean_x - mean_x) *
-                                         (old_mean_y - mean_y)))) +
-                       (new_wt * ((cur_x - mean_x) *
-                                  (cur_y - mean_y)))) / (old_wt + new_wt)
+                    mean_y = ((old_wt * old_mean_y) + (new_wt * cur_y)) / (old_wt + new_wt)
+                cov = (
+                    (old_wt * (cov + ((old_mean_x - mean_x) * (old_mean_y - mean_y))))
+                    + (new_wt * ((cur_x - mean_x) * (cur_y - mean_y)))
+                ) / (old_wt + new_wt)
                 sum_wt += new_wt
-                sum_wt2 += (new_wt * new_wt)
+                sum_wt2 += new_wt * new_wt
                 old_wt += new_wt
                 if not adjust:
                     sum_wt /= old_wt
-                    sum_wt2 /= (old_wt * old_wt)
-                    old_wt = 1.
+                    sum_wt2 /= old_wt * old_wt
+                    old_wt = 1.0
         elif is_observation:
             mean_x = cur_x
             mean_y = cur_y
 
-        if nobs >= minp:
-            numerator = sum_wt * sum_wt
-            denominator = numerator - sum_wt2
-            if denominator > 0.:
-                out[i] = ((numerator / denominator) * cov)
+        if nobs > 0 and nobs >= minp and np.isfinite(mean_x):
+            if ddof == 0:
+                out[i] = cov
             else:
-                out[i] = np.nan
+                numerator = sum_wt * sum_wt
+                denominator = numerator - ddof * sum_wt2
+                if denominator > 0.0:
+                    out[i] = (numerator / denominator) * cov
+                else:
+                    out[i] = np.nan
         else:
             out[i] = np.nan
     return np.sqrt(out)
@@ -959,7 +1092,7 @@ def expanding_min_1d_nb(a: tp.Array1d, minp: int = 1) -> tp.Array1d:
 
     Numba equivalent to `pd.Series(a).expanding(min_periods=minp).min()`."""
     out = np.empty_like(a, dtype=np.float64)
-    minv = a[0]
+    minv = np.nan
     cnt = 0
     for i in range(a.shape[0]):
         if np.isnan(minv) or a[i] < minv:
@@ -988,7 +1121,7 @@ def expanding_max_1d_nb(a: tp.Array1d, minp: int = 1) -> tp.Array1d:
 
     Numba equivalent to `pd.Series(a).expanding(min_periods=minp).max()`."""
     out = np.empty_like(a, dtype=np.float64)
-    maxv = a[0]
+    maxv = np.nan
     cnt = 0
     for i in range(a.shape[0]):
         if np.isnan(maxv) or a[i] > maxv:
@@ -1016,13 +1149,13 @@ def expanding_mean_1d_nb(a: tp.Array1d, minp: int = 1) -> tp.Array1d:
     """Return expanding mean.
 
     Numba equivalent to `pd.Series(a).expanding(min_periods=minp).mean()`."""
-    return rolling_mean_1d_nb(a, a.shape[0], minp=minp)
+    return rolling_mean_1d_nb(a, max(a.shape[0], minp), minp=minp)
 
 
 @njit(cache=True)
 def expanding_mean_nb(a: tp.Array2d, minp: int = 1) -> tp.Array2d:
     """2-dim version of `expanding_mean_1d_nb`."""
-    return rolling_mean_nb(a, a.shape[0], minp=minp)
+    return rolling_mean_nb(a, max(a.shape[0], minp), minp=minp)
 
 
 @njit(cache=True)
@@ -1030,13 +1163,13 @@ def expanding_std_1d_nb(a: tp.Array1d, minp: int = 1, ddof: int = 0) -> tp.Array
     """Return expanding standard deviation.
 
     Numba equivalent to `pd.Series(a).expanding(min_periods=minp).std(ddof=ddof)`."""
-    return rolling_std_1d_nb(a, a.shape[0], minp=minp, ddof=ddof)
+    return rolling_std_1d_nb(a, max(a.shape[0], minp), minp=minp, ddof=ddof)
 
 
 @njit(cache=True)
 def expanding_std_nb(a: tp.Array2d, minp: int = 1, ddof: int = 0) -> tp.Array2d:
     """2-dim version of `expanding_std_1d_nb`."""
-    return rolling_std_nb(a, a.shape[0], minp=minp, ddof=ddof)
+    return rolling_std_nb(a, max(a.shape[0], minp), minp=minp, ddof=ddof)
 
 
 # ############# Apply functions ############# #
@@ -1071,8 +1204,13 @@ def row_apply_nb(a: tp.Array2d, apply_func_nb: tp.RowApplyFunc, *args) -> tp.Arr
 
 
 @njit
-def rolling_apply_nb(a: tp.Array2d, window: int, minp: tp.Optional[int],
-                     apply_func_nb: tp.RollApplyFunc, *args) -> tp.Array2d:
+def rolling_apply_nb(
+    a: tp.Array2d,
+    window: int,
+    minp: tp.Optional[int],
+    apply_func_nb: tp.RollApplyFunc,
+    *args,
+) -> tp.Array2d:
     """Provide rolling window calculations.
 
     `apply_func_nb` should accept index of the row, index of the column,
@@ -1094,14 +1232,19 @@ def rolling_apply_nb(a: tp.Array2d, window: int, minp: tp.Optional[int],
             if valid_cnt < minp:
                 out[i, col] = np.nan
             else:
-                window_a = a[max(0, i + 1 - window):i + 1, col]
+                window_a = a[max(0, i + 1 - window) : i + 1, col]
                 out[i, col] = apply_func_nb(i, col, window_a, *args)
     return out
 
 
 @njit
-def rolling_matrix_apply_nb(a: tp.Array2d, window: int, minp: tp.Optional[int],
-                            apply_func_nb: tp.RollMatrixApplyFunc, *args) -> tp.Array2d:
+def rolling_matrix_apply_nb(
+    a: tp.Array2d,
+    window: int,
+    minp: tp.Optional[int],
+    apply_func_nb: tp.RollMatrixApplyFunc,
+    *args,
+) -> tp.Array2d:
     """`rolling_apply_nb` with `apply_func_nb` being applied on all columns at once.
 
     `apply_func_nb` should accept index of the row, the 2-dim array, and `*args`.
@@ -1123,28 +1266,30 @@ def rolling_matrix_apply_nb(a: tp.Array2d, window: int, minp: tp.Optional[int],
         if valid_cnt < minp:
             out[i, :] = np.nan
         else:
-            window_a = a[max(0, i + 1 - window):i + 1, :]
+            window_a = a[max(0, i + 1 - window) : i + 1, :]
             out[i, :] = apply_func_nb(i, window_a, *args)
     return out
 
 
 @njit
-def expanding_apply_nb(a: tp.Array2d, minp: tp.Optional[int],
-                       apply_func_nb: tp.RollApplyFunc, *args) -> tp.Array2d:
+def expanding_apply_nb(a: tp.Array2d, minp: tp.Optional[int], apply_func_nb: tp.RollApplyFunc, *args) -> tp.Array2d:
     """Expanding version of `rolling_apply_nb`."""
     return rolling_apply_nb(a, a.shape[0], minp, apply_func_nb, *args)
 
 
 @njit
-def expanding_matrix_apply_nb(a: tp.Array2d, minp: tp.Optional[int],
-                              apply_func_nb: tp.RollMatrixApplyFunc, *args) -> tp.Array2d:
+def expanding_matrix_apply_nb(
+    a: tp.Array2d,
+    minp: tp.Optional[int],
+    apply_func_nb: tp.RollMatrixApplyFunc,
+    *args,
+) -> tp.Array2d:
     """Expanding version of `rolling_matrix_apply_nb`."""
     return rolling_matrix_apply_nb(a, a.shape[0], minp, apply_func_nb, *args)
 
 
 @njit
-def groupby_apply_nb(a: tp.Array2d, groups: Dict,
-                     apply_func_nb: tp.GroupByApplyFunc, *args) -> tp.Array2d:
+def groupby_apply_nb(a: tp.Array2d, groups: Dict, apply_func_nb: tp.GroupByApplyFunc, *args) -> tp.Array2d:
     """Provide group-by calculations.
 
     `groups` should be a dictionary, where each key is an index that points to an element in the new array
@@ -1163,8 +1308,7 @@ def groupby_apply_nb(a: tp.Array2d, groups: Dict,
 
 
 @njit
-def groupby_matrix_apply_nb(a: tp.Array2d, groups: Dict,
-                            apply_func_nb: tp.GroupByMatrixApplyFunc, *args) -> tp.Array2d:
+def groupby_matrix_apply_nb(a: tp.Array2d, groups: Dict, apply_func_nb: tp.GroupByMatrixApplyFunc, *args) -> tp.Array2d:
     """`groupby_apply_nb` with `apply_func_nb` being applied on all columns at once.
 
     `apply_func_nb` should accept indices of the group, the 2-dim array, and `*args`.
@@ -1197,7 +1341,7 @@ def applymap_nb(a: tp.Array2d, map_func_nb: tp.ApplyMapFunc, *args) -> tp.Array2
 
 @njit
 def filter_nb(a: tp.Array2d, filter_func_nb: tp.FilterFunc, *args) -> tp.Array2d:
-    """Filter non-NA elements elementwise using `filter_func_nb`. 
+    """Filter non-NA elements elementwise using `filter_func_nb`.
     The filtered out elements will become NA.
 
     `filter_func_nb` should accept index of the row, index of the column,
@@ -1213,8 +1357,13 @@ def filter_nb(a: tp.Array2d, filter_func_nb: tp.FilterFunc, *args) -> tp.Array2d
 
 
 @njit
-def apply_and_reduce_nb(a: tp.Array2d, apply_func_nb: tp.ApplyFunc, apply_args: tuple,
-                        reduce_func_nb: tp.ReduceFunc, reduce_args: tuple) -> tp.Array1d:
+def apply_and_reduce_nb(
+    a: tp.Array2d,
+    apply_func_nb: tp.ApplyFunc,
+    apply_args: tuple,
+    reduce_func_nb: tp.ReduceFunc,
+    reduce_args: tuple,
+) -> tp.Array1d:
     """Apply `apply_func_nb` on each column and reduce into a single value using `reduce_func_nb`.
 
     `apply_func_nb` should accept index of the column, the column itself, and `*apply_args`.
@@ -1262,8 +1411,7 @@ def reduce_to_array_nb(a: tp.Array2d, reduce_func_nb: tp.ReduceArrayFunc, *args)
 
 
 @njit
-def reduce_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d,
-                      reduce_func_nb: tp.GroupReduceFunc, *args) -> tp.Array1d:
+def reduce_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, reduce_func_nb: tp.GroupReduceFunc, *args) -> tp.Array1d:
     """Reduce each group of columns into a single value using `reduce_func_nb`.
 
     `reduce_func_nb` should accept index of the group, the array of row values, and `*args`.
@@ -1284,13 +1432,18 @@ def flatten_forder_nb(a: tp.Array2d) -> tp.Array1d:
     """Flatten `a` in F order."""
     out = np.empty(a.shape[0] * a.shape[1], dtype=a.dtype)
     for col in range(a.shape[1]):
-        out[col * a.shape[0]:(col + 1) * a.shape[0]] = a[:, col]
+        out[col * a.shape[0] : (col + 1) * a.shape[0]] = a[:, col]
     return out
 
 
 @njit
-def flat_reduce_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order: bool,
-                           reduce_func_nb: tp.FlatGroupReduceFunc, *args) -> tp.Array1d:
+def flat_reduce_grouped_nb(
+    a: tp.Array2d,
+    group_lens: tp.Array1d,
+    in_c_order: bool,
+    reduce_func_nb: tp.FlatGroupReduceFunc,
+    *args,
+) -> tp.Array1d:
     """Same as `reduce_grouped_nb` but passes flattened array."""
     from_col = 0
     for group in range(len(group_lens)):
@@ -1307,8 +1460,12 @@ def flat_reduce_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order: bo
 
 
 @njit
-def reduce_grouped_to_array_nb(a: tp.Array2d, group_lens: tp.Array1d,
-                               reduce_func_nb: tp.GroupReduceArrayFunc, *args) -> tp.Array2d:
+def reduce_grouped_to_array_nb(
+    a: tp.Array2d,
+    group_lens: tp.Array1d,
+    reduce_func_nb: tp.GroupReduceArrayFunc,
+    *args,
+) -> tp.Array2d:
     """Reduce each group of columns into an array of values using `reduce_func_nb`.
 
     `reduce_func_nb` same as for `reduce_grouped_nb` but should return an array.
@@ -1327,8 +1484,13 @@ def reduce_grouped_to_array_nb(a: tp.Array2d, group_lens: tp.Array1d,
 
 
 @njit
-def flat_reduce_grouped_to_array_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order: bool,
-                                    reduce_func_nb: tp.FlatGroupReduceArrayFunc, *args) -> tp.Array2d:
+def flat_reduce_grouped_to_array_nb(
+    a: tp.Array2d,
+    group_lens: tp.Array1d,
+    in_c_order: bool,
+    reduce_func_nb: tp.FlatGroupReduceArrayFunc,
+    *args,
+) -> tp.Array2d:
     """Same as `reduce_grouped_to_array_nb` but passes flattened 1D array."""
     from_col = 0
     for group in range(len(group_lens)):
@@ -1345,8 +1507,12 @@ def flat_reduce_grouped_to_array_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_
 
 
 @njit
-def squeeze_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d,
-                       squeeze_func_nb: tp.GroupSqueezeFunc, *args) -> tp.Array2d:
+def squeeze_grouped_nb(
+    a: tp.Array2d,
+    group_lens: tp.Array1d,
+    squeeze_func_nb: tp.GroupSqueezeFunc,
+    *args,
+) -> tp.Array2d:
     """Squeeze each group of columns into a single column using `squeeze_func_nb`.
 
     `squeeze_func_nb` should accept index of the row, index of the group,
@@ -1365,6 +1531,7 @@ def squeeze_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d,
 
 # ############# Reshaping ############# #
 
+
 @njit(cache=True)
 def flatten_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order: bool) -> tp.Array2d:
     """Flatten each group of columns."""
@@ -1375,9 +1542,9 @@ def flatten_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order: bool) 
         group_len = to_col - from_col
         for k in range(group_len):
             if in_c_order:
-                out[k::np.max(group_lens), group] = a[:, from_col + k]
+                out[k :: np.max(group_lens), group] = a[:, from_col + k]
             else:
-                out[k * a.shape[0]:(k + 1) * a.shape[0], group] = a[:, from_col + k]
+                out[k * a.shape[0] : (k + 1) * a.shape[0], group] = a[:, from_col + k]
         from_col = to_col
     return out
 
@@ -1392,9 +1559,9 @@ def flatten_uniform_grouped_nb(a: tp.Array2d, group_lens: tp.Array1d, in_c_order
         group_len = to_col - from_col
         for k in range(group_len):
             if in_c_order:
-                out[k::np.max(group_lens), group] = a[:, from_col + k]
+                out[k :: np.max(group_lens), group] = a[:, from_col + k]
             else:
-                out[k * a.shape[0]:(k + 1) * a.shape[0], group] = a[:, from_col + k]
+                out[k * a.shape[0] : (k + 1) * a.shape[0], group] = a[:, from_col + k]
         from_col = to_col
     return out
 
@@ -1550,6 +1717,7 @@ def any_squeeze_nb(col: int, group: int, a: tp.Array1d) -> bool:
 
 # ############# Ranges ############# #
 
+
 @njit(cache=True)
 def find_ranges_nb(ts: tp.Array2d, gap_value: tp.Scalar) -> tp.RecordArray:
     """Find ranges and store their information as records to an array.
@@ -1617,11 +1785,11 @@ def find_ranges_nb(ts: tp.Array2d, gap_value: tp.Scalar) -> tp.RecordArray:
 
             if store_record:
                 # Save range to the records
-                out[ridx]['id'] = ridx
-                out[ridx]['col'] = col
-                out[ridx]['start_idx'] = start_idx
-                out[ridx]['end_idx'] = end_idx
-                out[ridx]['status'] = status
+                out[ridx]["id"] = ridx
+                out[ridx]["col"] = col
+                out[ridx]["start_idx"] = start_idx
+                out[ridx]["end_idx"] = end_idx
+                out[ridx]["status"] = status
                 ridx += 1
 
                 # Reset running vars for a new range
@@ -1631,9 +1799,7 @@ def find_ranges_nb(ts: tp.Array2d, gap_value: tp.Scalar) -> tp.RecordArray:
 
 
 @njit(cache=True)
-def range_duration_nb(start_idx_arr: tp.Array1d,
-                      end_idx_arr: tp.Array1d,
-                      status_arr: tp.Array2d) -> tp.Array1d:
+def range_duration_nb(start_idx_arr: tp.Array1d, end_idx_arr: tp.Array1d, status_arr: tp.Array2d) -> tp.Array1d:
     """Get duration of each duration record."""
     out = np.empty(start_idx_arr.shape[0], dtype=np.int64)
     for ridx in range(out.shape[0]):
@@ -1645,13 +1811,15 @@ def range_duration_nb(start_idx_arr: tp.Array1d,
 
 
 @njit(cache=True)
-def range_coverage_nb(start_idx_arr: tp.Array1d,
-                      end_idx_arr: tp.Array1d,
-                      status_arr: tp.Array2d,
-                      col_map: tp.ColMap,
-                      index_lens: tp.Array1d,
-                      overlapping: bool = False,
-                      normalize: bool = False) -> tp.Array1d:
+def range_coverage_nb(
+    start_idx_arr: tp.Array1d,
+    end_idx_arr: tp.Array1d,
+    status_arr: tp.Array2d,
+    col_map: tp.ColMap,
+    index_lens: tp.Array1d,
+    overlapping: bool = False,
+    normalize: bool = False,
+) -> tp.Array1d:
     """Get coverage of range records.
 
     Set `overlapping` to True to get the number of overlapping steps.
@@ -1667,13 +1835,13 @@ def range_coverage_nb(start_idx_arr: tp.Array1d,
         if col_len == 0:
             continue
         col_start_idx = col_start_idxs[col]
-        ridxs = col_idxs[col_start_idx:col_start_idx + col_len]
+        ridxs = col_idxs[col_start_idx : col_start_idx + col_len]
         temp = np.full(index_lens[col], 0, dtype=np.int64)
         for ridx in ridxs:
             if status_arr[ridx] == RangeStatus.Open:
-                temp[start_idx_arr[ridx]:end_idx_arr[ridx] + 1] += 1
+                temp[start_idx_arr[ridx] : end_idx_arr[ridx] + 1] += 1
             else:
-                temp[start_idx_arr[ridx]:end_idx_arr[ridx]] += 1
+                temp[start_idx_arr[ridx] : end_idx_arr[ridx]] += 1
         if overlapping:
             if normalize:
                 out[col] = np.sum(temp > 1) / np.sum(temp > 0)
@@ -1688,11 +1856,13 @@ def range_coverage_nb(start_idx_arr: tp.Array1d,
 
 
 @njit(cache=True)
-def ranges_to_mask_nb(start_idx_arr: tp.Array1d,
-                      end_idx_arr: tp.Array1d,
-                      status_arr: tp.Array2d,
-                      col_map: tp.ColMap,
-                      index_len: int) -> tp.Array2d:
+def ranges_to_mask_nb(
+    start_idx_arr: tp.Array1d,
+    end_idx_arr: tp.Array1d,
+    status_arr: tp.Array2d,
+    col_map: tp.ColMap,
+    index_len: int,
+) -> tp.Array2d:
     """Convert ranges to 2-dim mask."""
     col_idxs, col_lens = col_map
     col_start_idxs = np.cumsum(col_lens) - col_lens
@@ -1703,17 +1873,18 @@ def ranges_to_mask_nb(start_idx_arr: tp.Array1d,
         if col_len == 0:
             continue
         col_start_idx = col_start_idxs[col]
-        ridxs = col_idxs[col_start_idx:col_start_idx + col_len]
+        ridxs = col_idxs[col_start_idx : col_start_idx + col_len]
         for ridx in ridxs:
             if status_arr[ridx] == RangeStatus.Open:
-                out[start_idx_arr[ridx]:end_idx_arr[ridx] + 1, col] = True
+                out[start_idx_arr[ridx] : end_idx_arr[ridx] + 1, col] = True
             else:
-                out[start_idx_arr[ridx]:end_idx_arr[ridx], col] = True
+                out[start_idx_arr[ridx] : end_idx_arr[ridx], col] = True
 
     return out
 
 
 # ############# Drawdowns ############# #
+
 
 @njit(cache=True)
 def get_drawdowns_nb(ts: tp.Array2d) -> tp.RecordArray:
@@ -1753,10 +1924,15 @@ def get_drawdowns_nb(ts: tp.Array2d) -> tp.RecordArray:
         drawdown_started = False
         peak_idx = -1
         valley_idx = -1
-        peak_val = ts[0, col]
-        valley_val = ts[0, col]
+        peak_val = np.nan
+        valley_val = np.nan
         store_record = False
         status = -1
+
+        # Trailing NaNs must not stop a running drawdown from being saved
+        last_i = ts.shape[0] - 1
+        while last_i >= 0 and np.isnan(ts[last_i, col]):
+            last_i -= 1
 
         for i in range(ts.shape[0]):
             cur_val = ts[i, col]
@@ -1787,7 +1963,7 @@ def get_drawdowns_nb(ts: tp.Array2d) -> tp.RecordArray:
                             valley_val = cur_val
                             valley_idx = i
 
-                if i == ts.shape[0] - 1 and drawdown_started:
+                if i == last_i and drawdown_started:
                     # If still running, mark for save
                     drawdown_started = False
                     store_record = True
@@ -1795,16 +1971,16 @@ def get_drawdowns_nb(ts: tp.Array2d) -> tp.RecordArray:
 
                 if store_record:
                     # Save drawdown to the records
-                    out[ddidx]['id'] = ddidx
-                    out[ddidx]['col'] = col
-                    out[ddidx]['peak_idx'] = peak_idx
-                    out[ddidx]['start_idx'] = peak_idx + 1
-                    out[ddidx]['valley_idx'] = valley_idx
-                    out[ddidx]['end_idx'] = i
-                    out[ddidx]['peak_val'] = peak_val
-                    out[ddidx]['valley_val'] = valley_val
-                    out[ddidx]['end_val'] = cur_val
-                    out[ddidx]['status'] = status
+                    out[ddidx]["id"] = ddidx
+                    out[ddidx]["col"] = col
+                    out[ddidx]["peak_idx"] = peak_idx
+                    out[ddidx]["start_idx"] = peak_idx + 1
+                    out[ddidx]["valley_idx"] = valley_idx
+                    out[ddidx]["end_idx"] = i
+                    out[ddidx]["peak_val"] = peak_val
+                    out[ddidx]["valley_val"] = valley_val
+                    out[ddidx]["end_val"] = cur_val
+                    out[ddidx]["status"] = status
                     ddidx += 1
 
                     # Reset running vars for a new drawdown
@@ -1831,16 +2007,17 @@ def dd_decline_duration_nb(start_idx_arr: tp.Array1d, valley_idx_arr: tp.Array1d
 
 
 @njit(cache=True)
-def dd_recovery_duration_nb(valley_idx_arr: tp.Array1d,
-                            end_idx_arr: tp.Array1d) -> tp.Array1d:
+def dd_recovery_duration_nb(valley_idx_arr: tp.Array1d, end_idx_arr: tp.Array1d) -> tp.Array1d:
     """Return the duration of the valley-to-recovery phase of each drawdown record."""
     return end_idx_arr - valley_idx_arr
 
 
 @njit(cache=True)
-def dd_recovery_duration_ratio_nb(start_idx_arr: tp.Array1d,
-                                  valley_idx_arr: tp.Array1d,
-                                  end_idx_arr: tp.Array1d) -> tp.Array1d:
+def dd_recovery_duration_ratio_nb(
+    start_idx_arr: tp.Array1d,
+    valley_idx_arr: tp.Array1d,
+    end_idx_arr: tp.Array1d,
+) -> tp.Array1d:
     """Return the ratio of the recovery duration to the decline duration of each drawdown record."""
     recovery_duration = dd_recovery_duration_nb(valley_idx_arr, end_idx_arr)
     decline_duration = dd_decline_duration_nb(start_idx_arr, valley_idx_arr)
@@ -1854,6 +2031,7 @@ def dd_recovery_return_nb(valley_val_arr: tp.Array1d, end_val_arr: tp.Array1d) -
 
 
 # ############# Crossover ############# #
+
 
 @njit(cache=True)
 def crossed_above_1d_nb(arr1: tp.Array1d, arr2: tp.Array1d, wait: int = 0) -> tp.Array1d:
@@ -1889,4 +2067,19 @@ def crossed_above_nb(arr1: tp.Array2d, arr2: tp.Array2d, wait: int = 0) -> tp.Ar
     out = np.empty(arr1.shape, dtype=np.bool_)
     for col in range(arr1.shape[1]):
         out[:, col] = crossed_above_1d_nb(arr1[:, col], arr2[:, col], wait=wait)
+    return out
+
+
+@njit(cache=True)
+def crossed_below_1d_nb(arr1: tp.Array1d, arr2: tp.Array1d, wait: int = 0) -> tp.Array1d:
+    """Get the crossover of the first array going below the second array."""
+    return crossed_above_1d_nb(arr2, arr1, wait=wait)
+
+
+@njit(cache=True)
+def crossed_below_nb(arr1: tp.Array2d, arr2: tp.Array2d, wait: int = 0) -> tp.Array2d:
+    """2-dim version of `crossed_below_1d_nb`."""
+    out = np.empty(arr1.shape, dtype=np.bool_)
+    for col in range(arr1.shape[1]):
+        out[:, col] = crossed_below_1d_nb(arr1[:, col], arr2[:, col], wait=wait)
     return out

@@ -1,10 +1,20 @@
-# Copyright (c) 2021 Oleg Polakow. All rights reserved.
+# Copyright (c) 2017-2026 Oleg Polakow. All rights reserved.
 # This code is licensed under Apache 2.0 with Commons Clause license (see LICENSE.md for details)
 
-"""Utilities for working with parameters."""
+"""Utilities for working with parameters.
+
+!!! tip "VectorBT PRO"
+
+    Sample parameter combinations without constructing the full grid with
+    [lazy parameter grids](https://vectorbt.pro/features/optimization/strategy-optimization/#lazy-parameter-grids).
+    The [parameterized decorator](https://vectorbt.pro/features/optimization/strategy-optimization/#parameterized-decorator)
+    runs your function across parameter combinations and combines its outputs.
+
+"""
 
 import itertools
 from collections.abc import Callable
+from operator import itemgetter
 
 from numba.typed import List
 
@@ -24,10 +34,18 @@ def to_typed_list(lst: list) -> List:
 
 
 def flatten_param_tuples(param_tuples: tp.Sequence) -> tp.List[tp.List]:
-    """Flattens a nested list of iterables using unzipping."""
+    """Flatten nested parameter rows into columns.
+
+    Ragged rows are truncated to the shortest row, as with `zip`."""
+    if type(param_tuples) in (list, tuple) and all(type(row) is tuple for row in param_tuples):
+        # Index plain tuples to avoid creating an iterator for every row.
+        rows = tuple(param_tuples)
+        width = min(map(len, rows), default=0)
+        columns = (map(itemgetter(i), rows) for i in range(width))
+    else:
+        columns = zip(*param_tuples)
     param_list = []
-    unzipped_tuples = zip(*param_tuples)
-    for i, unzipped in enumerate(unzipped_tuples):
+    for unzipped in columns:
         unzipped = list(unzipped)
         if isinstance(unzipped[0], tuple):
             param_list.extend(flatten_param_tuples(unzipped))
