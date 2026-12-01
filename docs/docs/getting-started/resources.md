@@ -95,6 +95,12 @@ Run the notebooks locally to interact with widgets and dynamic charts.
         <p>Compare a pairs-trading workflow against backtrader.</p>
         <span class="resource-tag-row"><span class="resource-tags resource-tags--official">Official</span><span class="resource-tags">Stat arb</span></span>
     </a>
+    <a class="resource-card" href="https://nbviewer.jupyter.org/github/polakowo/vectorbt/blob/master/examples/AdanosSentimentResearch.ipynb">
+        <span class="resource-kicker">Community</span>
+        <strong>External stock sentiment with Adanos</strong>
+        <p>Compare source-level sentiment and price context in an offline-first research notebook, not a point-in-time backtest.</p>
+        <span class="resource-tags">Research</span>
+    </a>
 </div>
 
 ## Dashboards
