@@ -1227,7 +1227,9 @@ class ReturnsAccessor(GenericAccessor):
     def max_drawdown(self, engine: tp.Optional[str] = None, wrap_kwargs: tp.KwargsLike = None) -> tp.MaybeSeries:
         """See `vectorbt.returns.dispatch.max_drawdown`.
 
-        Yields the same result as `max_drawdown` of `ReturnsAccessor.drawdowns`."""
+        Yields the same result as `max_drawdown` of `ReturnsAccessor.drawdowns`, except when the first return
+        is a loss: here the value before the first return is the first peak, while the drawdown records
+        are built from cumulative values that start at the first return."""
         engine = engine if engine is not None else self.engine
         result = dispatch.max_drawdown(self.to_2d_array(), engine=engine)
         wrap_kwargs = merge_dicts(dict(name_or_index="max_drawdown"), wrap_kwargs)
