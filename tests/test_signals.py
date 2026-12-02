@@ -2491,6 +2491,11 @@ class TestAccessors:
             mask.vbt.signals.partition_rate(group_by=group_by),
             pd.Series([1.0, 1.0], index=["g1", "g2"], name="partition_rate"),
         )
+        pd.testing.assert_series_equal(
+            mask.vbt.signals.partition_rate(engine="numba"),
+            mask.vbt.signals.partition_rate(),
+        )
+        assert pd.Series([True, True, False, True]).vbt.signals.partition_rate(attach_ts=False) == 2 / 3
 
     def test_stats(self):
         stats_index = pd.Index(

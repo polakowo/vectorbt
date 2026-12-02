@@ -1669,8 +1669,8 @@ class SignalsAccessor(GenericAccessor):
         **kwargs,
     ) -> tp.MaybeSeries:
         """`SignalsAccessor.total_partitions` divided by `SignalsAccessor.total` in each column/group."""
-        total_partitions = reshape_fns.to_1d_array(self.total_partitions(group_by=group_by, *kwargs))
-        total = reshape_fns.to_1d_array(self.total(group_by=group_by, *kwargs))
+        total_partitions = reshape_fns.to_1d_array(self.total_partitions(group_by=group_by, **kwargs))
+        total = reshape_fns.to_1d_array(self.total(group_by=group_by))
         wrap_kwargs = merge_dicts(dict(name_or_index="partition_rate"), wrap_kwargs)
         return self.wrapper.wrap_reduced(total_partitions / total, group_by=group_by, **wrap_kwargs)
 
