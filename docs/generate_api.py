@@ -473,7 +473,7 @@ class Module(Doc):
                     and refname not in self._context
                     and refname not in self._context.blacklisted
                 ):
-                    warn(f"__pdoc__-overriden key {name!r} does not exist in module {self.name!r}")
+                    warn(f"__pdoc__-overridden key {name!r} does not exist in module {self.name!r}")
 
                 obj = self.find_ident(name)
                 cls = getattr(obj, "cls", None)
