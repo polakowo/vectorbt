@@ -420,3 +420,7 @@ Thanks to everyone who has contributed to VectorBT!
 This software is for educational purposes only. Do not risk money you cannot afford to lose.
 
 Use the software at your own risk. The authors and affiliates assume no responsibility for your trading results.
+
+## Related MCP resources
+
+- [US Treasury Fiscal Data MCP](https://mcpstamp.com/free-servers/us-treasury-fiscal-data-mcp/) gives quant agents live Treasury interest rates, debt metrics, and fiscal series with zero API key setup.
