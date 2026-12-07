@@ -1044,6 +1044,46 @@ class TestReturnsRustParity:
         with pytest.raises(ValueError, match="same shape"):
             returns_dispatch.rolling_beta(returns, 3, None, benchmark[:, :1], engine="rust")
 
+    def test_dispatch_drawdown_first_period(self):
+        # The value before the first return is the first peak, so both engines must count a first-period loss (#934)
+        returns = np.array(
+            [
+                [-0.5, 0.1, np.nan],
+                [0.1, -0.2, -0.2],
+                [0.1, 0.05, -0.25],
+            ],
+            dtype=np.float64,
+        )
+        expected_drawdown = np.array(
+            [
+                [-0.5, 0.0, 0.0],
+                [-0.45, -0.2, -0.2],
+                [-0.395, -0.16, -0.4],
+            ],
+            dtype=np.float64,
+        )
+        expected_max_drawdown = np.array([-0.5, -0.2, -0.4], dtype=np.float64)
+
+        for arr in (returns, np.asfortranarray(returns)):
+            drawdown = returns_dispatch.drawdown(arr, engine="rust")
+            np.testing.assert_allclose(drawdown, expected_drawdown)
+            np.testing.assert_allclose(drawdown, returns_nb.drawdown_nb(arr))
+
+            max_drawdown = returns_dispatch.max_drawdown(arr, engine="rust")
+            np.testing.assert_allclose(max_drawdown, expected_max_drawdown)
+            np.testing.assert_allclose(max_drawdown, returns_nb.max_drawdown_nb(arr))
+
+            np.testing.assert_allclose(
+                returns_dispatch.calmar_ratio(arr, 365.0, engine="rust"),
+                returns_nb.calmar_ratio_nb(arr, 365.0),
+                equal_nan=True,
+            )
+            np.testing.assert_allclose(
+                returns_dispatch.rolling_max_drawdown(arr, 2, 2, engine="rust"),
+                returns_nb.rolling_max_drawdown_nb(arr, 2, 2),
+                equal_nan=True,
+            )
+
     def test_dispatch_drawdown_edges(self):
         returns = np.array([[np.inf, -np.inf], [0.1, -0.1]], dtype=np.float64)
 

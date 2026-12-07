@@ -67,7 +67,8 @@ def teardown_module():
 
 def ref_ulcer_index(values):
     cum = np.cumprod(1 + np.nan_to_num(np.asarray(values, dtype=float)))
-    return np.sqrt(np.mean((cum / np.maximum.accumulate(cum) - 1) ** 2))
+    # The value before the first return is the first peak
+    return np.sqrt(np.mean((cum / np.maximum(1.0, np.maximum.accumulate(cum)) - 1) ** 2))
 
 
 def ref_martin_ratio(values, ann_factor, risk_free):
@@ -81,7 +82,8 @@ def ref_martin_ratio(values, ann_factor, risk_free):
 
 def ref_pain_index(values):
     cum = np.cumprod(1 + np.nan_to_num(np.asarray(values, dtype=float)))
-    return np.mean(np.abs(cum / np.maximum.accumulate(cum) - 1))
+    # The value before the first return is the first peak
+    return np.mean(np.abs(cum / np.maximum(1.0, np.maximum.accumulate(cum)) - 1))
 
 
 def ref_pain_ratio(values, ann_factor, risk_free):
@@ -394,7 +396,7 @@ class TestAccessors:
                     continue
                 vals = sub.fillna(0).values
                 cum = np.cumprod(1 + vals)
-                ulcer = np.sqrt(np.mean((cum / np.maximum.accumulate(cum) - 1) ** 2))
+                ulcer = np.sqrt(np.mean((cum / np.maximum(1.0, np.maximum.accumulate(cum)) - 1) ** 2))
                 if ulcer == 0:
                     assert np.isnan(res_rf[col].iloc[i])
                     continue
@@ -1002,6 +1004,54 @@ class TestAccessors:
                 index=rets.index,
                 columns=rets.columns,
             ),
+        )
+
+    def test_drawdown_loss_in_first_period(self):
+        # The value before the first return is the first peak, so a first-period loss is a drawdown (#934)
+        index = pd.date_range("2020-01-01", periods=3)
+        loss_first = pd.Series([-0.5, 0.1, 0.1], index=index).vbt.returns(freq="1D")
+        pd.testing.assert_series_equal(loss_first.drawdown(), pd.Series([-0.5, -0.45, -0.395], index=index))
+        assert isclose(loss_first.max_drawdown(), -0.5)
+
+    def test_drawdown_gain_in_first_period(self):
+        # A first-period gain raises the peak above the base, so nothing changes for it
+        index = pd.date_range("2020-01-01", periods=3)
+        gain_first = pd.Series([0.1, -0.2, 0.05], index=index).vbt.returns(freq="1D")
+        pd.testing.assert_series_equal(gain_first.drawdown(), pd.Series([0.0, -0.2, -0.16], index=index))
+        assert isclose(gain_first.max_drawdown(), -0.2)
+
+    def test_drawdown_nan_in_first_period(self):
+        # A missing first return means no change, so the base stays the peak and the drawdown is 0
+        index = pd.date_range("2020-01-01", periods=3)
+        nan_first = pd.Series([np.nan, -0.2, -0.25], index=index).vbt.returns(freq="1D")
+        pd.testing.assert_series_equal(nan_first.drawdown(), pd.Series([0.0, -0.2, -0.4], index=index))
+        assert isclose(nan_first.max_drawdown(), -0.4)
+
+    def test_drawdown_first_period_columns_are_independent(self):
+        index = pd.date_range("2020-01-01", periods=3)
+        df = pd.DataFrame({"loss": [-0.5, 0.1, 0.1], "gain": [0.1, -0.2, 0.05]}, index=index)
+        pd.testing.assert_frame_equal(
+            df.vbt.returns(freq="1D").drawdown(),
+            pd.DataFrame({"loss": [-0.5, -0.45, -0.395], "gain": [0.0, -0.2, -0.16]}, index=index),
+        )
+        pd.testing.assert_series_equal(
+            df.vbt.returns(freq="1D").max_drawdown(),
+            pd.Series([-0.5, -0.2], index=pd.Index(["loss", "gain"]), name="max_drawdown"),
+        )
+
+    def test_calmar_ratio_loss_in_first_period(self):
+        # The max drawdown is no longer 0, so the ratio is defined instead of NaN
+        loss_first = pd.Series([-0.5, 0.1, 0.1], index=pd.date_range("2020-01-01", periods=3)).vbt.returns(freq="1D")
+        assert np.isfinite(loss_first.calmar_ratio())
+        assert isclose(loss_first.calmar_ratio(), loss_first.annualized() / 0.5)
+
+    def test_rolling_max_drawdown_window_starting_with_loss(self):
+        # Each window starts from its own base value, so a loss at the start of a window counts
+        returns = pd.Series([0.1, -0.2, 0.1], index=pd.date_range("2020-01-01", periods=3)).vbt.returns(freq="1D")
+        np.testing.assert_allclose(
+            returns.rolling_max_drawdown(window=2, minp=2).values,
+            [np.nan, -0.2, -0.2],
+            equal_nan=True,
         )
 
     def test_drawdowns(self):

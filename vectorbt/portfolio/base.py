@@ -626,6 +626,13 @@ Name: sharpe_ratio, dtype: float64
 !!! hint
     See `vectorbt.generic.stats_builder.StatsBuilderMixin.stats` and `Portfolio.metrics`.
 
+!!! note
+    `Max Drawdown [%]` is measured on the drawdown records (`Portfolio.drawdowns`), which start at the
+    first portfolio value. Return-based metrics such as `Calmar Ratio` (and `Portfolio.max_drawdown`)
+    start at `init_cash`. The two baselines differ when the first bar loses value, for example through
+    an opening fee: with `init_cash=100` and 10% fees, the first value is 90.91, so a fall to 45.45 is
+    a 50% drawdown in the records but 54.55% in the returns.
+
 Let's simulate a portfolio with two columns:
 
 ```pycon
