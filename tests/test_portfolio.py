@@ -9692,6 +9692,20 @@ class TestPortfolio:
         pd.testing.assert_series_equal(pf_grouped.drawdowns.count(), result)
         pd.testing.assert_series_equal(pf_shared.drawdowns.count(), result)
 
+    def test_returns_drawdown_starts_at_init_cash(self):
+        # The opening fee puts the first value (90.91) below init_cash (100)
+        price = pd.Series([100.0, 50.0, 55.0, 60.5], index=pd.date_range("2020-01-01", periods=4))
+        fee_pf = vbt.Portfolio.from_orders(price, size=np.inf, init_cash=100, fees=0.1, freq="1D")
+        value = np.array([100 / 1.1, 50 / 1.1, 50.0, 55.0])
+        np.testing.assert_allclose(fee_pf.value().values, value)
+        # Independent calculation: the deepest value is 45.45 and the first peak is init_cash
+        max_dd = value[1] / 100 - 1
+        assert max_dd == pytest.approx(-0.545454, abs=1e-6)
+        assert fee_pf.returns_acc.max_drawdown() == pytest.approx(max_dd)
+        assert fee_pf.max_drawdown() == pytest.approx(max_dd)
+        ann_return = (value[-1] / 100) ** (365 / 4) - 1
+        assert fee_pf.returns_acc.calmar_ratio() == pytest.approx(ann_return / abs(max_dd))
+
     def test_close(self):
         pd.testing.assert_frame_equal(pf.close, price_na)
         pd.testing.assert_frame_equal(pf_grouped.close, price_na)
