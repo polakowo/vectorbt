@@ -10,7 +10,11 @@ from vectorbt import _typing as tp
 
 
 def approx_exp_max_sharpe(mean_sharpe: float, var_sharpe: float, nb_trials: int) -> float:
-    """Expected Maximum Sharpe Ratio."""
+    """Expected Maximum Sharpe Ratio.
+
+    With a single trial there is no selection, so the expected maximum is `mean_sharpe`."""
+    if nb_trials == 1:
+        return mean_sharpe
     return mean_sharpe + np.sqrt(var_sharpe) * (
         (1 - np.euler_gamma) * norm.ppf(1 - 1 / nb_trials) + np.euler_gamma * norm.ppf(1 - 1 / (nb_trials * np.e))
     )
