@@ -657,6 +657,22 @@ class TestAccessors:
             norm.cdf((sr - sr0) * np.sqrt(t - 1) / np.sqrt(1 - g3 * sr + (g4 - 1) / 4 * sr**2)),
         )
 
+    def test_deflated_sharpe_ratio_single_trial(self):
+        # With one trial the expected maximum Sharpe ratio is 0, so the DSR is the
+        # probabilistic Sharpe ratio against 0, whatever the variance of the trials
+        np.random.seed(seed)
+        n = 500
+        arr = np.random.standard_t(4, size=n) * 0.01 + 0.001
+        acc = pd.Series(arr, index=pd.date_range("2020", periods=n)).vbt.returns(freq="D", year_freq="365 days")
+        sr = acc.sharpe_ratio() / np.sqrt(365)
+        expected = norm.cdf(
+            sr * np.sqrt(n - 1)
+            / np.sqrt(1 - skew(arr) * sr + (kurtosis(arr, fisher=False) - 1) / 4 * sr**2)
+        )
+        assert approx_exp_max_sharpe(0.0, 0.5, 1) == 0.0
+        assert acc.deflated_sharpe_ratio() == pytest.approx(expected, rel=1e-12)
+        assert acc.deflated_sharpe_ratio(nb_trials=1, var_sharpe=0.5) == pytest.approx(expected, rel=1e-12)
+
     def test_deflated_sharpe_ratio_nan(self):
         np.random.seed(seed)
         n = 300
