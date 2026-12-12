@@ -657,6 +657,20 @@ class TestAccessors:
             norm.cdf((sr - sr0) * np.sqrt(t - 1) / np.sqrt(1 - g3 * sr + (g4 - 1) / 4 * sr**2)),
         )
 
+    def test_deflated_sharpe_ratio_single_trial(self):
+        # With one trial there is no selection to deflate: DSR equals PSR against zero
+        np.random.seed(seed)
+        n = 252
+        sr_rets = pd.Series(np.random.normal(-0.0005, 0.01, n), index=pd.date_range("2020", periods=n))
+        acc = sr_rets.vbt.returns(freq="D", year_freq="365 days")
+        sr = acc.sharpe_ratio() / np.sqrt(365)
+        g3 = skew(sr_rets)
+        g4 = kurtosis(sr_rets, fisher=False)
+        psr = norm.cdf(sr * np.sqrt(n - 1) / np.sqrt(1 - g3 * sr + (g4 - 1) / 4 * sr**2))
+        assert approx_exp_max_sharpe(0.0, 0.01, 1) == 0.0
+        assert acc.deflated_sharpe_ratio(var_sharpe=1.0, nb_trials=1) == pytest.approx(psr, rel=1e-12)
+        assert acc.deflated_sharpe_ratio() == pytest.approx(psr, rel=1e-12)
+
     def test_deflated_sharpe_ratio_nan(self):
         np.random.seed(seed)
         n = 300
