@@ -10105,6 +10105,23 @@ class TestPortfolio:
         pd.testing.assert_series_equal(pf_grouped.total_profit(), result)
         pd.testing.assert_series_equal(pf_shared.total_profit(), result)
 
+    @pytest.mark.parametrize(
+        "size,price,fees,expected_pnl,expected_factor",
+        [
+            ([1, -1], [9, 11], [0, 0], [1, 1], np.inf),
+            ([1, -1], [10, 10], [0.25, 0.5], [-0.25, -0.5], 0.0),
+            ([-1, 1], [12, 11], [0.5, 0.25], [1.5, -1.25], 1.2),
+            ([1, 0], [9, 10], [0.5, 0], [0.5, 0], np.inf),
+        ],
+    )
+    def test_barwise_execution(self, size, price, fees, expected_pnl, expected_factor):
+        close = pd.Series([10.0, 10.0])
+        pf = vbt.Portfolio.from_orders(close, size=size, price=price, fixed_fees=fees)
+        pnl = nb.barwise_trade_pnl_nb(pf.trades.values, close.to_numpy()[:, None])
+        np.testing.assert_allclose(pnl[:, 0], expected_pnl)
+        np.testing.assert_allclose(pnl.sum(), pf.trades.values["pnl"].sum())
+        np.testing.assert_allclose(pf.trades.barwise_profit_factor(), expected_factor)
+
     def test_barwise_profit_factor(self):
         # Long 10 units entered at bar 0 and exited at bar 3: bar-wise PnL
         # is [20, -10, 20], so gross profit is 40 and gross loss is 10,

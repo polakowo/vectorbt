@@ -657,8 +657,9 @@ class Trades(Ranges):
         """Profit factor computed on PnL accrued bar by bar.
 
         While `profit_factor` relates the total profits and losses of discrete trades,
-        this metric marks trades to market bar by bar using the reference close price
-        (see `close`) and relates the gross gains to the absolute gross losses accrued
+        this metric uses execution prices and fees at entry and exit, marking
+        intermediate values to the reference close (see `close`). It relates
+        gross gains to the absolute gross losses accrued
         across bars, per `vectorbt.portfolio.nb.barwise_trade_pnl_nb`. It is more
         sensitive to intra-trade volatility and to the path a trade takes."""
         if self.close is None:
