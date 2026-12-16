@@ -5750,6 +5750,35 @@ def get_trade_stats_nb(
 
 
 @njit(cache=True)
+def barwise_trade_pnl_nb(trade_records: tp.RecordArray, close: tp.Array2d) -> tp.Array2d:
+    """Mark each trade to close between its entry and exit executions.
+
+    Carry the previous mark (initially the entry price) across missing closes.
+    Charge fees on their respective bars. For a same-bar trade, only the
+    execution prices and fees matter. Open records use their marked exit price.
+    """
+    out = np.zeros(close.shape, dtype=np.float64)
+    for r in range(trade_records.shape[0]):
+        record = trade_records[r]
+        col = record["col"]
+        if record["direction"] == TradeDirection.Short:
+            signed_size = -record["size"]
+        else:
+            signed_size = record["size"]
+        entry = record["entry_idx"]
+        exit_ = record["exit_idx"]
+        prev_price = record["entry_price"]
+        out[entry, col] -= record["entry_fees"]
+        for i in range(entry, exit_):
+            if np.isnan(close[i, col]):
+                continue
+            out[i, col] += signed_size * (close[i, col] - prev_price)
+            prev_price = close[i, col]
+        out[exit_, col] += signed_size * (record["exit_price"] - prev_price) - record["exit_fees"]
+    return out
+
+
+@njit(cache=True)
 def fill_trade_record_nb(
     record: tp.Record,
     id_: int,
