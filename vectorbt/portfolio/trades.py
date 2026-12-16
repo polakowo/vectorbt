@@ -658,9 +658,10 @@ class Trades(Ranges):
 
         While `profit_factor` relates the total profits and losses of discrete trades,
         this metric uses execution prices and fees at entry and exit, marking
-        intermediate values to the reference close (see `close`). It relates
-        gross gains to the absolute gross losses accrued
-        across bars, per `vectorbt.portfolio.nb.barwise_trade_pnl_nb`. It is more
+        intermediate values to the reference close (see `close`). A missing close
+        keeps the previous mark, starting with the entry price. The ratio compares
+        gross gains to absolute gross losses across bars, per
+        `vectorbt.portfolio.nb.barwise_trade_pnl_nb`. It is more
         sensitive to intra-trade volatility and to the path a trade takes."""
         if self.close is None:
             raise ValueError("Bar-wise PnL requires a reference close price passed to the accessor")

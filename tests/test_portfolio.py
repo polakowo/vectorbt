@@ -10122,6 +10122,21 @@ class TestPortfolio:
         np.testing.assert_allclose(pnl.sum(), pf.trades.values["pnl"].sum())
         np.testing.assert_allclose(pf.trades.barwise_profit_factor(), expected_factor)
 
+    @pytest.mark.parametrize(
+        "close,expected_pnl",
+        [
+            ([10.0, np.nan, 12.0, 11.0], [0.0, 0.0, 2.0, -1.0]),
+            ([10.0, 12.0, np.nan, 11.0], [0.0, 2.0, 0.0, -1.0]),
+        ],
+    )
+    def test_barwise_missing_close(self, close, expected_pnl):
+        close = pd.Series(close)
+        pf = vbt.Portfolio.from_orders(close, size=[1, 0, 0, -1])
+        pnl = nb.barwise_trade_pnl_nb(pf.trades.values, close.to_numpy()[:, None])
+        np.testing.assert_allclose(pnl[:, 0], expected_pnl)
+        np.testing.assert_allclose(pnl.sum(), pf.trades.values["pnl"].sum())
+        np.testing.assert_allclose(pf.trades.barwise_profit_factor(), 2.0)
+
     def test_barwise_profit_factor(self):
         # Long 10 units entered at bar 0 and exited at bar 3: bar-wise PnL
         # is [20, -10, 20], so gross profit is 40 and gross loss is 10,
