@@ -312,13 +312,26 @@ class Ranges(Records):
     ) -> tp.MaybeSeries:
         """Coverage, that is, the number of steps that are covered by all ranges.
 
+        The steps of a group are the steps of all its columns, so ranges of different
+        columns never cover or overlap the same step.
+
         See `vectorbt.generic.dispatch.range_coverage`."""
         engine = engine if engine is not None else self.engine
         col_map = self.col_mapper.get_col_map(group_by=group_by)
         index_lens = self.wrapper.grouper.get_group_lens(group_by=group_by) * self.wrapper.shape[0]
+        start_idx = self.get_field_arr("start_idx")
+        end_idx = self.get_field_arr("end_idx")
+        if self.wrapper.grouper.is_grouped(group_by=group_by):
+            # Place the steps of each column after those of the preceding columns in its group
+            col_arr = self.get_field_arr("col")
+            groups = self.wrapper.grouper.get_groups(group_by=group_by)
+            group_start_idxs = self.wrapper.grouper.get_group_start_idxs(group_by=group_by)
+            offset = (col_arr - group_start_idxs[groups[col_arr]]) * self.wrapper.shape[0]
+            start_idx = start_idx + offset
+            end_idx = end_idx + offset
         coverage = dispatch.range_coverage(
-            self.get_field_arr("start_idx"),
-            self.get_field_arr("end_idx"),
+            start_idx,
+            end_idx,
             self.get_field_arr("status"),
             col_map,
             index_lens,
