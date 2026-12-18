@@ -9706,6 +9706,21 @@ class TestPortfolio:
         ann_return = (value[-1] / 100) ** (365 / 4) - 1
         assert fee_pf.returns_acc.calmar_ratio() == pytest.approx(ann_return / abs(max_dd))
 
+    def test_returns_drawdown_fee_only_loss(self):
+        # The price only rises, so the opening fee is the only loss and the first value is the lowest (#934)
+        price = pd.Series([100.0, 101.0, 102.0, 103.0], index=pd.date_range("2020-01-01", periods=4))
+        fee_pf = vbt.Portfolio.from_orders(price, size=np.inf, init_cash=100, fees=0.1, freq="1D")
+        value = price.values / 1.1
+        np.testing.assert_allclose(fee_pf.value().values, value)
+        # Independent calculation: the peak is init_cash and the deepest value is the first one
+        max_dd = value[0] / 100 - 1
+        assert max_dd == pytest.approx(-1 / 11)
+        np.testing.assert_allclose(fee_pf.returns_acc.drawdown().values, value / 100 - 1)
+        assert fee_pf.returns_acc.max_drawdown() == pytest.approx(max_dd)
+        assert fee_pf.max_drawdown() == pytest.approx(max_dd)
+        ann_return = (value[-1] / 100) ** (365 / 4) - 1
+        assert fee_pf.returns_acc.calmar_ratio() == pytest.approx(ann_return / abs(max_dd))
+
     def test_close(self):
         pd.testing.assert_frame_equal(pf.close, price_na)
         pd.testing.assert_frame_equal(pf_grouped.close, price_na)
