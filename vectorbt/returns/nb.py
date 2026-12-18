@@ -210,10 +210,21 @@ def rolling_annualized_volatility_nb(
 
 @njit(cache=True)
 def drawdown_1d_nb(returns: tp.Array1d) -> tp.Array1d:
-    """Drawdown of cumulative returns."""
-    cum_returns = cum_returns_1d_nb(returns, start_value=100.0)
-    max_returns = generic_nb.expanding_max_1d_nb(cum_returns, minp=1)
-    return cum_returns / max_returns - 1
+    """Drawdown of cumulative returns.
+
+    The value before the first return is the first peak, so a loss in the first period is a drawdown."""
+    start_value = 100.0
+    out = np.empty_like(returns, dtype=np.float64)
+    cumprod = 1.0
+    max_value = start_value
+    for i in range(returns.shape[0]):
+        if not np.isnan(returns[i]):
+            cumprod *= returns[i] + 1
+        cum_value = cumprod * start_value
+        if cum_value > max_value:
+            max_value = cum_value
+        out[i] = cum_value / max_value - 1
+    return out
 
 
 @njit(cache=True)
