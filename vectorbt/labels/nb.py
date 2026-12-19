@@ -273,11 +273,16 @@ def pct_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d, normalize:
             prev_i = idxs[k - 1]
             next_i = idxs[k]
 
+            target = close[next_i, col]
+            normalize_up = normalize and target > close[prev_i, col]
             for i in range(prev_i, next_i):
-                if close[next_i, col] > close[prev_i, col] and normalize:
-                    out[i, col] = (close[next_i, col] - close[i, col]) / close[next_i, col]
+                current = close[i, col]
+                if isinstance(current, (np.uint8, np.uint16, np.uint32, np.uint64)) and target < current:
+                    # Subtract before converting to float to preserve single ticks in large unsigned prices.
+                    delta = -float(current - target)
                 else:
-                    out[i, col] = (close[next_i, col] - close[i, col]) / close[i, col]
+                    delta = target - current
+                out[i, col] = delta / (target if normalize_up else current)
 
     return out
 

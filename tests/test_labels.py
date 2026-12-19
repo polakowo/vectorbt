@@ -418,6 +418,20 @@ class TestGenerators:
             ),
         )
 
+    @pytest.mark.parametrize("dtype", [np.uint16, np.uint64])
+    @pytest.mark.parametrize("mode, rebound", [("PctChange", 1 / 3), ("PctChangeNorm", 0.25)])
+    def test_TRENDLB_unsigned_prices(self, dtype, mode, rebound):
+        close = pd.Series([100, 90, 75, 100], dtype=dtype)
+        labels = vbt.TRENDLB.run(close, pos_th=0.2, neg_th=0.2, mode=mode, engine="numba").labels
+        np.testing.assert_allclose(labels, [-0.25, -1 / 6, rebound, np.nan])
+
+    def test_TRENDLB_unsigned_tick_precision(self):
+        base = 2**53
+        close = np.array([base + 1, base, base + 1], dtype=np.uint64)[:, None]
+        extrema = np.array([1, -1, 1])[:, None]
+        labels = vbt.labels.nb.pct_trend_labels_nb(close, extrema, False)
+        np.testing.assert_allclose(labels[:, 0], [-1 / (base + 1), 1 / base, np.nan])
+
     def test_BOLB(self):
         pd.testing.assert_frame_equal(
             vbt.BOLB.run(close_ts, window=1, pos_th=pos_ths, neg_th=neg_ths).labels,
