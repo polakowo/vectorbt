@@ -853,7 +853,11 @@ fn ohlc_stop_choice(
             };
             if hit {
                 exit_signal = true;
-                stop_price_out[[i, col]] = curr_sl_stop_price;
+                stop_price_out[[i, col]] = if init_reverse {
+                    curr_sl_stop_price.max(curr_open)
+                } else {
+                    curr_sl_stop_price.min(curr_open)
+                };
                 stop_type_out[[i, col]] = if init_sl_trail {
                     STOP_TYPE_TRAIL_STOP
                 } else {
@@ -869,7 +873,11 @@ fn ohlc_stop_choice(
             };
             if hit {
                 exit_signal = true;
-                stop_price_out[[i, col]] = curr_tp_stop_price;
+                stop_price_out[[i, col]] = if init_reverse {
+                    curr_tp_stop_price.min(curr_open)
+                } else {
+                    curr_tp_stop_price.max(curr_open)
+                };
                 stop_type_out[[i, col]] = STOP_TYPE_TAKE_PROFIT;
             }
         }
