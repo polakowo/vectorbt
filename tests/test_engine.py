@@ -774,6 +774,41 @@ class TestGenericRustParity:
             nb.rolling_std_nb(base, window, window, 1),
         )
 
+    def test_rust_expanding_std_and_nanstd_stability(self):
+        # Large level with small spread: the sum-of-squares formula cancels catastrophically here.
+        flat = np.full(20, 50000.1)
+        np.testing.assert_allclose(dispatch.expanding_std_1d(flat, 1, 0, engine="rust"), np.zeros(20), atol=1e-9)
+
+        rng = np.random.default_rng(42)
+        a_1d = 1e8 + rng.normal(0, 0.01, 5000)
+        a_1d[::37] = np.nan
+        expected_1d = pd.Series(a_1d).expanding(min_periods=10).std(ddof=1).to_numpy()
+        np.testing.assert_allclose(
+            dispatch.expanding_std_1d(a_1d, 10, 1, engine="rust"),
+            expected_1d,
+            atol=1e-12,
+            rtol=0,
+            equal_nan=True,
+        )
+
+        base = np.column_stack((a_1d, a_1d[::-1]))
+        expected = pd.DataFrame(base).expanding(min_periods=10).std(ddof=1).to_numpy()
+        expected_nanstd = np.nanstd(base, axis=0, ddof=1)
+        for a in (np.ascontiguousarray(base), np.asfortranarray(base)):
+            np.testing.assert_allclose(
+                dispatch.expanding_std(a, 10, 1, engine="rust"),
+                expected,
+                atol=1e-12,
+                rtol=0,
+                equal_nan=True,
+            )
+            np.testing.assert_allclose(
+                dispatch.nanstd(a, 1, engine="rust"),
+                expected_nanstd,
+                atol=1e-12,
+                rtol=0,
+            )
+
     def test_dispatch_drawdown_helpers_broadcast(self):
         peak = np.array([10.0, 8.0, 12.0])
         valley = np.array([5.0])
@@ -1738,6 +1773,22 @@ class TestLabelsRustParity:
         np.testing.assert_allclose(
             labels_dispatch.future_std_apply(a, 3, True, 1, adjust, ddof, engine="rust"), expected
         )
+
+    def test_future_std_stability(self):
+        rng = np.random.default_rng(42)
+        close_1d = 1e8 + rng.normal(0, 0.01, 5000)
+        close_1d[::37] = np.nan
+        close_1d[1000:1010] = 1e8
+        base = np.column_stack((close_1d, close_1d[::-1]))
+        for close in (np.ascontiguousarray(base), np.asfortranarray(base)):
+            for wait in (0, 1):
+                np.testing.assert_allclose(
+                    labels_dispatch.future_std_apply(close, 5, False, wait, False, 1, engine="rust"),
+                    labels_nb.future_std_apply_nb(close, 5, False, wait, False, 1),
+                    atol=1e-12,
+                    rtol=0,
+                    equal_nan=True,
+                )
 
     def test_dispatch_matches_numba(self):
         close_c = np.array(

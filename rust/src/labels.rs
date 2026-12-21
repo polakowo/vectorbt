@@ -3,7 +3,7 @@
 
 use crate::generic::{
     apply_2d_by_col, bshift_1d_into, ewm_mean_1d, ewm_std_1d, rolling_max_1d, rolling_mean_1d, rolling_min_1d,
-    rolling_std_1d, FlexArray,
+    rolling_std_1d, FlexArray, RollingVarState,
 };
 use ndarray::{Array2, ArrayView2};
 use numpy::{PyArray2, PyReadonlyArray2, PyReadonlyArrayDyn};
@@ -81,43 +81,31 @@ fn future_std_apply_rolling_c(
     let src = close.as_slice()?;
     let mut out = Array2::<f64>::from_elem((nrows, ncols), f64::NAN);
     let dst = out.as_slice_mut().expect("owned array must be sliceable");
-    let mut sums = vec![0.0f64; ncols];
-    let mut sums_sq = vec![0.0f64; ncols];
-    let mut counts = vec![0usize; ncols];
+    let minp = window.max(1);
+    let mut states = vec![RollingVarState::default(); ncols];
 
     for i in (0..nrows).rev() {
         let start = i + wait;
-        if start < nrows {
-            let row_start = start * ncols;
+        if window > 0 && start < nrows {
+            let end = start + window;
             for col in 0..ncols {
-                let v = src[row_start + col];
-                if !v.is_nan() {
-                    sums[col] += v;
-                    sums_sq[col] += v * v;
-                    counts[col] += 1;
+                let state = &mut states[col];
+                if end < nrows {
+                    state.remove(src[end * ncols + col]);
                 }
-            }
-        }
-        let end = start + window;
-        if end < nrows {
-            let row_start = end * ncols;
-            for col in 0..ncols {
-                let v = src[row_start + col];
-                if !v.is_nan() {
-                    sums[col] -= v;
-                    sums_sq[col] -= v * v;
-                    counts[col] -= 1;
+                state.add(src[start * ncols + col]);
+                if state.numerically_unstable {
+                    state.reset();
+                    for j in start..end.min(nrows) {
+                        state.add(src[j * ncols + col]);
+                    }
+                    state.numerically_unstable = false;
                 }
             }
         }
         let out_start = i * ncols;
         for col in 0..ncols {
-            let cnt = counts[col];
-            if cnt >= window && cnt > ddof {
-                let mean = sums[col] / cnt as f64;
-                let variance = (sums_sq[col] - 2.0 * sums[col] * mean + cnt as f64 * mean * mean) / (cnt - ddof) as f64;
-                dst[out_start + col] = variance.abs().sqrt();
-            }
+            dst[out_start + col] = states[col].std(minp, ddof);
         }
     }
     Some(out)
