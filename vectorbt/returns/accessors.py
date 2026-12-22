@@ -769,10 +769,11 @@ class ReturnsAccessor(GenericAccessor):
         if ddof is None:
             ddof = self.defaults["ddof"]
         sharpe_ratio = to_1d_array(self.sharpe_ratio(risk_free=risk_free))
-        if var_sharpe is None:
-            var_sharpe = np.var(sharpe_ratio, ddof=ddof)
         if nb_trials is None:
             nb_trials = self.wrapper.shape_2d[1]
+        if var_sharpe is None:
+            # One trial needs no variance, and a single column has none to estimate
+            var_sharpe = np.var(sharpe_ratio, ddof=ddof) if sharpe_ratio.shape[0] > 1 else np.nan
         returns = to_2d_array(self.obj)
         result = metrics.deflated_sharpe_ratio(
             est_sharpe=sharpe_ratio / np.sqrt(self.ann_factor),
