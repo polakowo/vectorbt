@@ -426,7 +426,7 @@ Total Short Trades                             26
 Total Closed Trades                            47
 Total Open Trades                               1
 Open Trade PnL                          -1.290981
-Win Rate [%]                             51.06383
+Win Rate [%]                                 50.0
 Max Win Streak                                  3
 Max Loss Streak                                 3
 Best Trade [%]                          43.326077
@@ -750,7 +750,7 @@ class Trades(Ranges):
             open_trade_pnl=dict(title="Open Trade PnL", calc_func="open.pnl.sum", tags=["trades", "open"]),
             win_rate=dict(
                 title="Win Rate [%]",
-                calc_func="closed.win_rate",
+                calc_func=RepEval("'win_rate' if incl_open else 'closed.win_rate'"),
                 post_calc_func=lambda self, out, settings: out * 100,
                 tags=RepEval("['trades', *incl_open_tags]"),
             ),

@@ -2707,6 +2707,23 @@ class TestExitTrades:
             pd.Series(np.array([0.375, 0.6]), index=pd.Index(["g1", "g2"], dtype="object")).rename("win_rate"),
         )
 
+    @pytest.mark.parametrize("incl_open,expected", [(False, 50.0), (True, 200 / 3)])
+    def test_win_rate_stats_incl_open(self, incl_open, expected):
+        # Closed round trips earn +100 and -66.67; the last open trade is marked at +133.33.
+        close = pd.Series([1.0, 2.0, 1.5, 1.0, 1.0, 2.0])
+        pf = vbt.Portfolio.from_signals(
+            close,
+            entries=[True, False, True, False, True, False],
+            exits=[False, True, False, True, False, False],
+        )
+        np.testing.assert_allclose(pf.trades.values["pnl"], [100.0, -200 / 3, 400 / 3])
+        np.testing.assert_array_equal(pf.trades.values["status"], [1, 1, 0])  # closed, closed, open
+        settings = dict(incl_open=incl_open)
+        for records in (pf.trades, pf.positions, pf.trades.regroup(True)):
+            stats = records.stats(metrics=["win_rate"], settings=settings)
+            assert stats["Win Rate [%]"] == pytest.approx(expected)
+        assert pf.stats(metrics=["win_rate"], settings=settings)["Win Rate [%]"] == pytest.approx(expected)
+
     def test_winning_streak(self):
         np.testing.assert_array_almost_equal(exit_trades["a"].winning_streak.values, np.array([1, 2, 3, 0]))
         np.testing.assert_array_almost_equal(
@@ -3024,7 +3041,7 @@ class TestExitTrades:
                     2.5,
                     0.75,
                     -0.1,
-                    58.333333333333336,
+                    45.0,
                     2.0,
                     2.3333333333333335,
                     174.33333333333334,
