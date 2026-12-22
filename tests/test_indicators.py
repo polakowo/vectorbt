@@ -2254,6 +2254,25 @@ class TestBasic:
             ),
         )
 
+    @pytest.mark.parametrize("dtype, offset", [(np.uint8, 0), (np.uint16, 0), (np.uint32, 0), (np.uint64, 2**63 - 1)])
+    def test_RSI_unsigned_prices(self, dtype, offset):
+        # The uint64 prices cross the signed boundary and differ by less than float64 can resolve.
+        close = pd.Series([offset + x for x in (2, 1, 0, 2, 2)], dtype=dtype, index=close_ts.index[:5], name="price")
+        before = close.copy()
+        rsi = vbt.RSI.run(close, window=2, ewm=False, engine="auto").rsi
+        # The two-period gains/losses are 0/2, 2/1, and 2/0 after warmup.
+        expected = pd.Series([np.nan, np.nan, 0.0, 200 / 3, 100.0], index=close.index, name=(2, False, "price"))
+        pd.testing.assert_series_equal(rsi, expected)
+        pd.testing.assert_series_equal(close, before)
+
+    def test_RSI_full_unsigned_distance(self):
+        # Each movement spans the entire uint64 range. With adjust=True the later gain has triple weight.
+        limit = np.iinfo(np.uint64).max
+        close = pd.Series([limit, 0, limit], dtype=np.uint64, name="price")
+        actual = vbt.RSI.run(close, window=2, ewm=True, adjust=True).rsi
+        expected = pd.Series([np.nan, np.nan, 75.0], name=(2, True, "price"))
+        pd.testing.assert_series_equal(actual, expected)
+
     def test_STOCH(self):
         columns = pd.MultiIndex.from_tuples(
             [
