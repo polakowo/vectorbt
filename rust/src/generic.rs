@@ -651,14 +651,28 @@ pub(crate) fn nanstd_2d_c(a: ArrayView2<'_, f64>, ddof: usize) -> Vec<f64> {
     }
     let src = a.as_slice().expect("standard-layout array must be sliceable");
     let mut sums = vec![0.0f64; ncols];
-    let mut sums_sq = vec![0.0f64; ncols];
     let mut counts = vec![0usize; ncols];
     for row in src.chunks_exact(ncols) {
         for (col, &v) in row.iter().enumerate() {
             if !v.is_nan() {
                 sums[col] += v;
-                sums_sq[col] += v * v;
                 counts[col] += 1;
+            }
+        }
+    }
+    let means: Vec<f64> = sums
+        .iter()
+        .zip(counts.iter())
+        .map(|(&sum, &cnt)| if cnt == 0 { f64::NAN } else { sum / cnt as f64 })
+        .collect();
+    // Second pass over deviations from the mean, as in `nanstd_1d`. Accumulating
+    // the sum of squares instead cancels catastrophically for large values with a small spread.
+    let mut sq = vec![0.0f64; ncols];
+    for row in src.chunks_exact(ncols) {
+        for (col, &v) in row.iter().enumerate() {
+            if !v.is_nan() {
+                let diff = v - means[col];
+                sq[col] += diff * diff;
             }
         }
     }
@@ -666,9 +680,7 @@ pub(crate) fn nanstd_2d_c(a: ArrayView2<'_, f64>, ddof: usize) -> Vec<f64> {
     for col in 0..ncols {
         let cnt = counts[col];
         if cnt > ddof {
-            let mean = sums[col] / cnt as f64;
-            let variance = (sums_sq[col] - 2.0 * sums[col] * mean + cnt as f64 * mean * mean) / (cnt - ddof) as f64;
-            out[col] = variance.abs().sqrt();
+            out[col] = (sq[col] / (cnt - ddof) as f64).sqrt();
         }
     }
     out
@@ -705,17 +717,17 @@ pub(crate) fn rolling_mean_2d_c(a: ArrayView2<'_, f64>, window: usize, minp: usi
 }
 
 #[derive(Clone, Copy, Default)]
-struct RollingVarState {
+pub(crate) struct RollingVarState {
     count: usize,
     mean: f64,
     m2: f64,
     compensation_add: f64,
     compensation_remove: f64,
-    numerically_unstable: bool,
+    pub(crate) numerically_unstable: bool,
 }
 
 impl RollingVarState {
-    fn add(&mut self, val: f64) {
+    pub(crate) fn add(&mut self, val: f64) {
         if val.is_nan() {
             return;
         }
@@ -732,7 +744,7 @@ impl RollingVarState {
         }
     }
 
-    fn remove(&mut self, val: f64) {
+    pub(crate) fn remove(&mut self, val: f64) {
         if val.is_nan() {
             return;
         }
@@ -755,11 +767,11 @@ impl RollingVarState {
         }
     }
 
-    fn reset(&mut self) {
+    pub(crate) fn reset(&mut self) {
         *self = Self::default();
     }
 
-    fn std(&self, minp: usize, ddof: usize) -> f64 {
+    pub(crate) fn std(&self, minp: usize, ddof: usize) -> f64 {
         if self.count >= minp && self.count > ddof {
             (self.m2 / (self.count - ddof) as f64).sqrt()
         } else {
@@ -828,24 +840,15 @@ pub(crate) fn expanding_std_2d_c(a: ArrayView2<'_, f64>, minp: usize, ddof: usiz
     let src = a.as_slice().expect("standard-layout array must be sliceable");
     let mut out = Array2::<f64>::from_elem((nrows, ncols), f64::NAN);
     let dst = out.as_slice_mut().expect("owned array must be sliceable");
-    let mut sums = vec![0.0f64; ncols];
-    let mut sums_sq = vec![0.0f64; ncols];
-    let mut counts = vec![0usize; ncols];
+    let minp = minp.max(1);
+    let mut states = vec![RollingVarState::default(); ncols];
     for row in 0..nrows {
         let row_start = row * ncols;
         for col in 0..ncols {
-            let cur = src[row_start + col];
-            if !cur.is_nan() {
-                sums[col] += cur;
-                sums_sq[col] += cur * cur;
-                counts[col] += 1;
-            }
-            let cnt = counts[col];
-            if cnt >= minp && cnt > ddof {
-                let mean = sums[col] / cnt as f64;
-                let variance = (sums_sq[col] - 2.0 * sums[col] * mean + cnt as f64 * mean * mean) / (cnt - ddof) as f64;
-                dst[row_start + col] = variance.abs().sqrt();
-            }
+            // Welford updates without removals, so no recompute is needed.
+            let state = &mut states[col];
+            state.add(src[row_start + col]);
+            dst[row_start + col] = state.std(minp, ddof);
         }
     }
     out
@@ -1266,21 +1269,11 @@ pub(crate) fn expanding_mean_1d(a: &[f64], minp: usize) -> Vec<f64> {
 pub(crate) fn expanding_std_1d(a: &[f64], minp: usize, ddof: usize) -> Vec<f64> {
     let n = a.len();
     let mut out = vec![f64::NAN; n];
-    let mut sum = 0.0f64;
-    let mut sum_sq = 0.0f64;
-    let mut cnt = 0usize;
+    let minp = minp.max(1);
+    let mut state = RollingVarState::default();
     for i in 0..n {
-        let cur = a[i];
-        if !cur.is_nan() {
-            sum += cur;
-            sum_sq += cur * cur;
-            cnt += 1;
-        }
-        if cnt >= minp && cnt > ddof {
-            let mean = sum / cnt as f64;
-            let variance = (sum_sq - 2.0 * sum * mean + cnt as f64 * mean * mean) / (cnt - ddof) as f64;
-            out[i] = variance.abs().sqrt();
-        }
+        state.add(a[i]);
+        out[i] = state.std(minp, ddof);
     }
     out
 }
