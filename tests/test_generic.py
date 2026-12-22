@@ -388,7 +388,7 @@ class TestAccessors:
             # assert_array_equal treats 0.0 == -0.0, so check the sign separately
             np.testing.assert_array_equal(np.signbit(out), np.signbit(exp))
 
-    @pytest.mark.parametrize("test_window,test_minp", list(product([1, 2, 3, 4, 5], [1, None])))
+    @pytest.mark.parametrize("test_window,test_minp", list(product([1, 2, 3, 4, 5], [0, 1, None])))
     def test_rolling_mean(self, test_window, test_minp):
         if test_minp is None:
             test_minp = test_window
