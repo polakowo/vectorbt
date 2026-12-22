@@ -572,6 +572,16 @@ class TestGenericRustParity:
             ),
             (dispatch.crossed_above_1d, nb.crossed_above_1d_nb, (a_1d, np.array([0.0, 2.0, 2.0, 5.0, 1.0]), 0)),
             (dispatch.crossed_above, nb.crossed_above_nb, (a, np.full(a.shape, 2.0), 0)),
+            (
+                dispatch.crossed_above_1d,
+                nb.crossed_above_1d_nb,
+                (np.array([1.0, 3.0, 2.0, 3.0, 3.0]), np.full(5, 2.0), 0),
+            ),
+            (
+                dispatch.crossed_above,
+                nb.crossed_above_nb,
+                (np.array([[1.0], [3.0], [2.0], [3.0], [3.0]]), np.full((5, 1), 2.0), 0),
+            ),
         ]
         for dispatch_func, nb_func, args in cases:
             np.testing.assert_allclose(dispatch_func(*args, engine="rust"), nb_func(*args), equal_nan=True)
