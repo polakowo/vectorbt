@@ -2739,6 +2739,36 @@ class TestPortfolioRustParity:
         for field in ["id", "col", "size", "entry_idx", "entry_price", "exit_idx", "exit_price", "pnl", "direction"]:
             np.testing.assert_allclose(rust[field], numba[field], err_msg=f"positions mismatch: {field}")
 
+    def test_get_positions_unsorted_cols_parity(self):
+        or_nb, _ = self._run_sim("numba")
+        col_map = records_nb.col_map_nb(or_nb["col"], self.target_shape[1])
+        trades = portfolio_nb.get_entry_trades_nb(or_nb, self.close, col_map)
+        # Reorder trades chronologically across columns while preserving ascending id per column.
+        order = np.argsort(trades["entry_idx"], kind="stable")
+        unsorted_trades = trades[order].copy()
+        assert not records_nb.is_col_sorted_nb(unsorted_trades["col"])
+        trade_col_map = records_nb.col_map_nb(unsorted_trades["col"], self.target_shape[1])
+        rust = portfolio_dispatch.get_positions(unsorted_trades, trade_col_map, engine="rust")
+        numba = portfolio_nb.get_positions_nb(unsorted_trades, trade_col_map)
+        assert len(rust) == len(numba)
+        for field in trades.dtype.names:
+            np.testing.assert_allclose(rust[field], numba[field], err_msg=f"unsorted positions mismatch: {field}")
+
+        # Also check non-monotonic raw indices referenced by col_map.
+        reversed_trades = trades[::-1].copy()
+        rev_col_idxs = (len(trades) - 1 - records_nb.col_map_nb(trades["col"], self.target_shape[1])[0]).astype(
+            np.int64
+        )
+        rev_col_lens = records_nb.col_map_nb(trades["col"], self.target_shape[1])[1]
+        rev_col_map = (rev_col_idxs, rev_col_lens)
+        rust_rev = portfolio_dispatch.get_positions(reversed_trades, rev_col_map, engine="rust")
+        numba_rev = portfolio_nb.get_positions_nb(reversed_trades, rev_col_map)
+        assert len(rust_rev) == len(numba_rev)
+        for field in trades.dtype.names:
+            np.testing.assert_allclose(
+                rust_rev[field], numba_rev[field], err_msg=f"non-monotonic positions mismatch: {field}"
+            )
+
     def test_grouped_functions_parity(self):
         a = np.random.rand(5, 3).astype(np.float64)
         gl = np.array([2, 1], dtype=np.int64)
