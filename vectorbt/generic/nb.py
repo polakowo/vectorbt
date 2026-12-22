@@ -790,9 +790,10 @@ def rolling_mean_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None
         raise ValueError("minp must be <= window")
     minp = max(minp, 1)
     out = np.empty_like(a, dtype=np.float64)
-    cumsum_arr = np.zeros_like(a)
-    cumsum = 0
-    nancnt_arr = np.zeros_like(a)
+    # Don't inherit the dtype of `a`: narrow types overflow or round the running totals
+    cumsum_arr = np.zeros(a.shape, dtype=np.float64)
+    cumsum = 0.0
+    nancnt_arr = np.zeros(a.shape, dtype=np.int64)
     nancnt = 0
     for i in range(a.shape[0]):
         if np.isnan(a[i]):

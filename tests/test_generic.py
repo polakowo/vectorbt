@@ -401,6 +401,17 @@ class TestAccessors:
         )
         pd.testing.assert_frame_equal(df.vbt.rolling_mean(test_window), df.rolling(test_window).mean())
 
+    @pytest.mark.parametrize(
+        "test_dtype,test_value",
+        [(np.bool_, 1), (np.int8, 100), (np.uint8, 200), (np.int16, 30000), (np.int32, 2**30), (np.float32, 0.1)],
+    )
+    def test_rolling_mean_narrow_dtype(self, test_dtype, test_value):
+        # Each window mean fits the dtype, but the running sum over all rows doesn't
+        sr = pd.Series((np.random.default_rng(seed).integers(0, 2, 1000) * test_value).astype(test_dtype))
+        expected = sr.astype(np.float64).rolling(10).mean()
+        pd.testing.assert_series_equal(sr.vbt.rolling_mean(10, engine="numba"), expected, rtol=1e-12)
+        np.testing.assert_allclose(vbt.MA.run(sr, 10, engine="numba").ma.values, expected.values, rtol=1e-12)
+
     @pytest.mark.parametrize("test_window,test_minp,test_ddof", list(product([1, 2, 3, 4, 5], [1, None], [0, 1])))
     def test_rolling_std(self, test_window, test_minp, test_ddof):
         if test_minp is None:
