@@ -674,7 +674,7 @@ class _OHLCSTX(OHLCSTX):
         0                   NaN    NaN    NaN
         1                   NaN    NaN   11.0
         2                   NaN    NaN    NaN
-        3                   NaN   11.7    NaN
+        3                   NaN   11.0    NaN
         4                   9.0    NaN    NaN
         5                   NaN    NaN    NaN
 

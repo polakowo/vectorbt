@@ -773,6 +773,8 @@ def ohlc_stop_choice_nb(
         low (array of float): Low price.
         close (array of float): Close price.
         stop_price_out (array of float): Array where hit price of each exit will be stored.
+
+            If the bar opens past the stop, the open price is stored.
         stop_type_out (array of int): Array where stop type of each exit will be stored.
 
             0 for stop loss, 1 for take profit.
@@ -860,7 +862,10 @@ def ohlc_stop_choice_nb(
                 init_reverse and curr_high >= curr_sl_stop_price
             ):
                 exit_signal = True
-                stop_price_out[i, col] = curr_sl_stop_price
+                if init_reverse:
+                    stop_price_out[i, col] = max(curr_sl_stop_price, _open)
+                else:
+                    stop_price_out[i, col] = min(curr_sl_stop_price, _open)
                 if init_sl_trail:
                     stop_type_out[i, col] = StopType.TrailStop
                 else:
@@ -870,7 +875,10 @@ def ohlc_stop_choice_nb(
                 init_reverse and curr_low <= curr_tp_stop_price
             ):
                 exit_signal = True
-                stop_price_out[i, col] = curr_tp_stop_price
+                if init_reverse:
+                    stop_price_out[i, col] = min(curr_tp_stop_price, _open)
+                else:
+                    stop_price_out[i, col] = max(curr_tp_stop_price, _open)
                 stop_type_out[i, col] = StopType.TakeProfit
         if exit_signal:
             temp_idx_arr[j] = i
@@ -939,7 +947,7 @@ def generate_ohlc_stop_ex_nb(
         ...     tp_stop=0.1,
         ...     reverse=False,
         ...     is_open_safe=True,
-        ...     wait=1,
+        ...     wait=0,
         ...     until_next=True,
         ...     skip_until_exit=False,
         ...     pick_first=True,
@@ -952,11 +960,11 @@ def generate_ohlc_stop_ex_nb(
                [False]])
 
         >>> stop_price_out
-        array([[ 9. ],  << trailing SL from 10 (entry_price)
-               [ nan],
-               [ nan],
-               [11.7],  << trailing SL from 13 (high_price)
-               [ nan]])
+        array([[ 9.],  << trailing SL from 10 (entry_price)
+               [nan],
+               [nan],
+               [11.],  << trailing SL from 13 (high_price) hit at open
+               [nan]])
 
         >>> stop_type_out
         array([[ 1],
