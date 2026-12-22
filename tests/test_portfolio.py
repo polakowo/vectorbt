@@ -11188,3 +11188,95 @@ def test_best_worst_trade_pct_incl_open(incl_open):
         np.testing.assert_allclose(actual, expected)
         if incl_open:
             assert not np.isclose(actual, getattr(trades.closed.returns, reducer)() * 100)
+
+
+def test_get_positions_unsorted_columns():
+    """get_positions_nb must aggregate via col_map indices rather than raw array slices."""
+    close = pd.DataFrame(
+        {
+            "a": [10.0, 11.0, 12.0, 10.0, 15.0],
+            "b": [100.0, 90.0, 80.0, 70.0, 60.0],
+            "empty": [1.0, 1.0, 1.0, 1.0, 1.0],
+            "c": [50.0, 45.0, 40.0, 35.0, 30.0],
+        },
+        index=pd.date_range("2020-01-01", periods=5, freq="D"),
+    )
+    # Column "a": one 2-trade long position (bars 0..2), then one 1-trade long position (bars 3..4).
+    # Column "b": one 1-trade short position (bars 0..1), then one 2-trade long position (bars 2..4).
+    # Column "empty": no trades.
+    # Column "c": two 1-trade short positions (bars 0..1, bars 2..4).
+    size = pd.DataFrame(
+        {
+            "a": [1.0, 1.0, -2.0, 1.0, -1.0],
+            "b": [-2.0, 2.0, 1.0, 1.0, -2.0],
+            "empty": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "c": [-1.0, 1.0, -3.0, 0.0, 3.0],
+        },
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, fees=0.001, fixed_fees=0.5, init_cash=1000.0)
+    entry_trades = pf.entry_trades
+    expected_positions = vbt.Positions.from_trades(entry_trades)
+
+    # Interleave trades chronologically by entry_idx so trades of the same column and
+    # same position are separated by records from other columns.
+    order = np.argsort(entry_trades.records_arr["entry_idx"], kind="stable")
+    interleaved_records = entry_trades.records_arr[order].copy()
+    assert not vbt.records.nb.is_col_sorted_nb(interleaved_records["col"])
+    before = interleaved_records.copy()
+
+    col_map = vbt.records.nb.col_map_nb(interleaved_records["col"], close.shape[1])
+    actual_nb = nb.get_positions_nb(interleaved_records, col_map)
+    record_arrays_close(actual_nb, expected_positions.records_arr)
+
+    actual_dispatch = dispatch.get_positions(interleaved_records, col_map, engine="auto")
+    record_arrays_close(actual_dispatch, expected_positions.records_arr)
+
+    interleaved_trades = vbt.EntryTrades(entry_trades.wrapper, interleaved_records, close=close)
+    actual_positions = vbt.Positions.from_trades(interleaved_trades)
+    record_arrays_close(actual_positions.records_arr, expected_positions.records_arr)
+    pd.testing.assert_frame_equal(actual_positions.records_readable, expected_positions.records_readable)
+    np.testing.assert_array_equal(interleaved_records, before)
+
+
+def test_get_positions_single_trade_interleaved():
+    """Single-trade positions separated by another column must not absorb foreign trades."""
+    close = pd.DataFrame(
+        {"a": [10.0, 12.0, 10.0, 15.0], "b": [100.0, 50.0, 50.0, 50.0]},
+        index=pd.date_range("2020-01-01", periods=4, freq="D"),
+    )
+    size = pd.DataFrame(
+        {"a": [1.0, -1.0, 1.0, -1.0], "b": [-2.0, 2.0, 0.0, 0.0]},
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, init_cash=1000.0)
+    exit_trades = pf.exit_trades
+    expected_positions = vbt.Positions.from_trades(exit_trades)
+
+    # Put column "b"'s short trade strictly between column "a"'s two single-trade long positions.
+    interleaved_records = exit_trades.records_arr[[0, 2, 1]].copy()
+    interleaved_trades = vbt.ExitTrades(exit_trades.wrapper, interleaved_records, close=close)
+    actual_positions = vbt.Positions.from_trades(interleaved_trades)
+    record_arrays_close(actual_positions.records_arr, expected_positions.records_arr)
+
+
+def test_get_positions_non_monotonic_col_idxs():
+    """get_positions_nb must follow col_map order even when raw indices are non-monotonic."""
+    close = pd.DataFrame(
+        {"a": [10.0, 11.0, 12.0], "b": [20.0, 18.0, 16.0]},
+        index=pd.date_range("2020-01-01", periods=3, freq="D"),
+    )
+    size = pd.DataFrame(
+        {"a": [1.0, 2.0, -3.0], "b": [-1.0, -2.0, 3.0]},
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, fees=0.002, init_cash=1000.0)
+    entry_trades = pf.entry_trades
+    expected = vbt.Positions.from_trades(entry_trades).records_arr
+
+    # Reverse the trade order inside each column in the raw array, while col_map points
+    # to them in ascending-id order (non-monotonic raw indices: [1, 0] and [3, 2]).
+    reordered = entry_trades.records_arr[[1, 0, 3, 2]].copy()
+    col_map = (np.array([1, 0, 3, 2], dtype=np.int64), np.array([2, 2], dtype=np.int64))
+    actual = nb.get_positions_nb(reordered, col_map)
+    record_arrays_close(actual, expected)

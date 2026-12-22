@@ -6460,17 +6460,18 @@ def get_positions_nb(trade_records: tp.RecordArray, col_map: tp.ColMap) -> tp.Re
     col_start_idxs = np.cumsum(col_lens) - col_lens
     records = np.empty(len(trade_records), dtype=trade_dt)
     pidx = 0
-    from_tidx = -1
 
     for col in range(col_lens.shape[0]):
         col_len = col_lens[col]
         if col_len == 0:
             continue
+        col_start_idx = col_start_idxs[col]
         last_id = -1
         last_position_id = -1
+        from_c = 0
 
         for c in range(col_len):
-            tidx = col_idxs[col_start_idxs[col] + c]
+            tidx = col_idxs[col_start_idx + c]
             record = trade_records[tidx]
 
             if record["id"] < last_id:
@@ -6481,22 +6482,24 @@ def get_positions_nb(trade_records: tp.RecordArray, col_map: tp.ColMap) -> tp.Re
 
             if parent_id != last_position_id:
                 if last_position_id != -1:
-                    if tidx - from_tidx > 1:
-                        fill_position_record_nb(records[pidx], pidx, trade_records[from_tidx:tidx])
+                    if c - from_c > 1:
+                        pos_tidxs = col_idxs[col_start_idx + from_c : col_start_idx + c]
+                        fill_position_record_nb(records[pidx], pidx, trade_records[pos_tidxs])
                     else:
                         # Speed up
-                        copy_trade_record_nb(records[pidx], trade_records[from_tidx])
+                        copy_trade_record_nb(records[pidx], trade_records[col_idxs[col_start_idx + from_c]])
                         records[pidx]["id"] = pidx
                         records[pidx]["parent_id"] = pidx
                     pidx += 1
-                from_tidx = tidx
+                from_c = c
                 last_position_id = parent_id
 
-        if tidx - from_tidx > 0:
-            fill_position_record_nb(records[pidx], pidx, trade_records[from_tidx : tidx + 1])
+        if col_len - from_c > 1:
+            pos_tidxs = col_idxs[col_start_idx + from_c : col_start_idx + col_len]
+            fill_position_record_nb(records[pidx], pidx, trade_records[pos_tidxs])
         else:
             # Speed up
-            copy_trade_record_nb(records[pidx], trade_records[from_tidx])
+            copy_trade_record_nb(records[pidx], trade_records[col_idxs[col_start_idx + from_c]])
             records[pidx]["id"] = pidx
             records[pidx]["parent_id"] = pidx
         pidx += 1
