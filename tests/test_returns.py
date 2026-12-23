@@ -116,6 +116,10 @@ class TestAccessors:
         assert rets.vbt.returns(year_freq="365 days").ann_factor == 365
         with pytest.raises(Exception):
             assert pd.Series([1, 2, 3]).vbt.returns(freq=None).ann_factor
+        bday_rets = pd.Series([0.01, -0.02, 0.03], index=pd.bdate_range("2020-01-01", periods=3, freq="B"))
+        with pytest.raises(ValueError, match="Index frequency is None"):
+            _ = bday_rets.vbt.returns.ann_factor
+        assert bday_rets.vbt.returns(freq="1D", year_freq="252D").ann_factor == 252.0
 
     def test_from_value(self):
         pd.testing.assert_series_equal(pd.Series.vbt.returns.from_value(ts["a"]).obj, ts["a"].pct_change())
@@ -123,7 +127,7 @@ class TestAccessors:
         assert pd.Series.vbt.returns.from_value(ts["a"], year_freq="365 days").year_freq == pd.to_timedelta("365 days")
         assert pd.DataFrame.vbt.returns.from_value(ts, year_freq="365 days").year_freq == pd.to_timedelta("365 days")
 
-    def test_daily(self):
+    def test_daily(self, test_engine):
         ret_12h = pd.DataFrame(
             {"a": [0.1, 0.1, 0.1, 0.1, 0.1], "b": [-0.1, -0.1, -0.1, -0.1, -0.1], "c": [0.1, -0.1, 0.1, -0.1, 0.1]},
             index=pd.DatetimeIndex(
@@ -137,7 +141,7 @@ class TestAccessors:
             ),
         )
         pd.testing.assert_series_equal(
-            ret_12h["a"].vbt.returns.daily(),
+            ret_12h["a"].vbt.returns.daily(engine=test_engine),
             pd.Series(
                 np.array([0.21, 0.21, 0.1]),
                 index=pd.DatetimeIndex(["2018-01-01", "2018-01-02", "2018-01-03"], dtype="datetime64[ns]", freq="D"),
@@ -145,7 +149,7 @@ class TestAccessors:
             ),
         )
         pd.testing.assert_frame_equal(
-            ret_12h.vbt.returns.daily(),
+            ret_12h.vbt.returns.daily(engine=test_engine),
             pd.DataFrame(
                 np.array([[0.21, -0.19, -0.01], [0.21, -0.19, -0.01], [0.1, -0.1, 0.1]]),
                 index=pd.DatetimeIndex(["2018-01-01", "2018-01-02", "2018-01-03"], dtype="datetime64[ns]", freq="D"),
@@ -153,23 +157,220 @@ class TestAccessors:
             ),
         )
 
-    def test_annual(self):
+        idx_gap = pd.DatetimeIndex(["2020-01-01 09:00", "2020-01-01 15:00", "2020-01-03 09:00"])
+        gap_sr = pd.Series([0.1, 0.1, 0.05], index=idx_gap, name="a")
+        gap_df = pd.DataFrame({"a": [0.1, 0.1, 0.05], "b": [-0.1, 0.2, 0.0]}, index=idx_gap)
+        expected_sr = pd.Series(
+            np.array([0.21, np.nan, 0.05]),
+            index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], dtype="datetime64[ns]", freq="D"),
+            name="a",
+        )
+        expected_df = pd.DataFrame(
+            np.array([[0.21, 0.08], [np.nan, np.nan], [0.05, 0.0]]),
+            index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], dtype="datetime64[ns]", freq="D"),
+            columns=gap_df.columns,
+        )
+        got_sr = gap_sr.vbt.returns.daily(engine=test_engine)
+        pd.testing.assert_series_equal(got_sr, expected_sr)
+        assert got_sr.index.freq == pd.tseries.frequencies.to_offset("D")
+        got_df = gap_df.vbt.returns.daily(engine=test_engine)
+        pd.testing.assert_frame_equal(got_df, expected_df)
+        assert got_df.index.freq == pd.tseries.frequencies.to_offset("D")
+
+        for idx_b in (
+            pd.bdate_range("2020-01-02", periods=3, freq="B", tz="UTC"),
+            pd.DatetimeIndex(["2020-01-02", "2020-01-03", "2020-01-06"], tz="UTC"),
+        ):
+            bday_sr = pd.Series([0.01, -0.02, 0.03], index=idx_b)
+            expected_b = pd.Series(
+                np.array([0.01, -0.02, np.nan, np.nan, 0.03]),
+                index=pd.date_range("2020-01-02", "2020-01-06", freq="D", tz="UTC"),
+            )
+            pd.testing.assert_series_equal(bday_sr.vbt.returns.daily(engine=test_engine), expected_b)
+
+        f32 = gap_sr.vbt.returns.resample_total_return("1D", engine=test_engine, wrap_kwargs=dict(dtype=np.float32))
+        assert f32.dtype == np.float32
+
+    def test_resample_total_return_empty_and_zero_col(self, test_engine):
+        empty_idx = pd.DatetimeIndex([])
+        empty_sr = pd.Series([], index=empty_idx, dtype=float, name="empty")
+        got_empty_sr = empty_sr.vbt.returns.resample_total_return("1D", engine=test_engine)
+        assert len(got_empty_sr) == 0
+        assert got_empty_sr.name == "empty"
+        assert got_empty_sr.index.freq == pd.tseries.frequencies.to_offset("1D")
+        assert empty_sr.vbt.returns.daily(engine=test_engine).empty
+
+        empty_df = pd.DataFrame(
+            {"a": pd.Series([], dtype=float), "b": pd.Series([], dtype=float)},
+            index=empty_idx,
+        )
+        got_empty_df = empty_df.vbt.returns.resample_total_return("1D", engine=test_engine)
+        assert got_empty_df.shape == (0, 2)
+        assert list(got_empty_df.columns) == ["a", "b"]
+        assert got_empty_df.index.freq == pd.tseries.frequencies.to_offset("1D")
+
+        zero_col_df = pd.DataFrame(index=pd.DatetimeIndex(["2020-01-01", "2020-01-03"]))
+        got_zero_col = zero_col_df.vbt.returns.resample_total_return("1D", engine=test_engine)
+        assert got_zero_col.shape == (3, 0)
+        assert got_zero_col.index.freq == pd.tseries.frequencies.to_offset("1D")
+
+        with pytest.raises(ValueError, match="Invalid engine"):
+            _ = empty_sr.vbt.returns.resample_total_return("1D", engine="invalid")
+        if test_engine == "rust":
+            with pytest.raises(ValueError, match="Use engine='numba'"):
+                _ = pd.Series([], index=empty_idx, dtype=object).vbt.returns.resample_total_return("1D", engine="rust")
+
+    @pytest.mark.parametrize(
+        "obj,freq,resample_kwargs,expected",
+        [
+            (
+                pd.Series(
+                    [0.1, 0.1, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-01 09:00", "2020-01-01 15:00", "2020-01-03 09:00"]),
+                    name="s",
+                ),
+                "1D",
+                {"label": "right"},
+                pd.Series(
+                    [0.21, np.nan, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-02", "2020-01-03", "2020-01-04"], freq="D"),
+                    name="s",
+                ),
+            ),
+            (
+                pd.Series(
+                    [0.1, 0.1, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-01 09:00", "2020-01-01 15:00", "2020-01-03 09:00"]),
+                    name="s",
+                ),
+                "1D",
+                {"closed": "right"},
+                pd.Series(
+                    [0.21, np.nan, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D"),
+                    name="s",
+                ),
+            ),
+            (
+                pd.Series(
+                    [0.1, 0.1, 0.05],
+                    index=pd.PeriodIndex(["2020-01", "2020-02", "2020-04"], freq="M"),
+                    name="p",
+                ),
+                "Q",
+                {},
+                pd.Series(
+                    [0.21, 0.05],
+                    index=pd.PeriodIndex(["2020Q1", "2020Q2"], freq="Q"),
+                    name="p",
+                ),
+            ),
+            (
+                pd.Series(
+                    [0.1, 0.1, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-01", "2020-01-01", "2020-01-03"]),
+                    name="dup",
+                ),
+                "1D",
+                {},
+                pd.Series(
+                    [0.21, np.nan, 0.05],
+                    index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D"),
+                    name="dup",
+                ),
+            ),
+        ],
+    )
+    def test_resample_total_return_bins(self, test_engine, obj, freq, resample_kwargs, expected):
+        got = obj.vbt.returns.resample_total_return(freq, engine=test_engine, **resample_kwargs)
+        pd.testing.assert_series_equal(got, expected)
+        assert got.index.freq == expected.index.freq
+
+    def test_resample_total_return_empty_bin_indices(self, test_engine, monkeypatch):
+        idx_gap = pd.DatetimeIndex(["2020-01-01 09:00", "2020-01-01 15:00", "2020-01-03 09:00"])
+        rets_gap = pd.Series([0.1, 0.1, 0.05], index=idx_gap, name="s")
+        monkeypatch.setattr(
+            pd.core.resample.DatetimeIndexResampler,
+            "indices",
+            property(
+                lambda r: {
+                    pd.Timestamp("2020-01-01"): [0, 1],
+                    pd.Timestamp("2020-01-02"): [],
+                    pd.Timestamp("2020-01-03"): [2],
+                }
+            ),
+        )
+        got = rets_gap.vbt.returns.resample_total_return("1D", engine=test_engine)
         pd.testing.assert_series_equal(
-            rets["a"].vbt.returns.annual(),
+            got,
+            pd.Series(
+                [0.21, np.nan, 0.05],
+                index=pd.DatetimeIndex(["2020-01-01", "2020-01-02", "2020-01-03"], freq="D"),
+                name="s",
+            ),
+        )
+
+    def test_annual(self, test_engine, monkeypatch):
+        got_sr = rets["a"].vbt.returns.annual(engine=test_engine)
+        assert got_sr.index.freq == pd.tseries.frequencies.to_offset("365D")
+        pd.testing.assert_series_equal(
+            got_sr,
             pd.Series(
                 np.array([4.0]),
                 index=pd.DatetimeIndex(["2018-01-01"], dtype="datetime64[ns]", freq="365D"),
                 name=rets["a"].name,
             ),
         )
+        got_df = rets.vbt.returns.annual(engine=test_engine)
+        assert got_df.index.freq == pd.tseries.frequencies.to_offset("365D")
         pd.testing.assert_frame_equal(
-            rets.vbt.returns.annual(),
+            got_df,
             pd.DataFrame(
                 np.array([[4.0, -0.8, 0.0]]),
                 index=pd.DatetimeIndex(["2018-01-01"], dtype="datetime64[ns]", freq="365D"),
                 columns=rets.columns,
             ),
         )
+
+        idx_gap = pd.DatetimeIndex(["2018-01-01", "2020-01-01"])
+        gap_sr = pd.Series([0.1, 0.2], index=idx_gap, name="a")
+        expected_gap = pd.Series(
+            np.array([0.1, np.nan, 0.2]),
+            index=pd.DatetimeIndex(["2018-01-01", "2019-01-01", "2020-01-01"], dtype="datetime64[ns]", freq="365D"),
+            name="a",
+        )
+        got_gap = gap_sr.vbt.returns.annual(engine=test_engine)
+        assert got_gap.index.freq == pd.tseries.frequencies.to_offset("365D")
+        pd.testing.assert_series_equal(got_gap, expected_gap)
+
+        bday_sr = pd.Series([0.01, -0.02, 0.03], index=pd.bdate_range("2020-01-01", periods=3, freq="B"))
+        np.testing.assert_allclose(bday_sr.vbt.returns.annual(engine=test_engine).values, [1.01 * 0.98 * 1.03 - 1.0])
+        me_sr = pd.Series([0.1, 0.1, 0.1], index=pd.date_range("2020-01-31", periods=3, freq="ME"))
+        np.testing.assert_allclose(me_sr.vbt.returns.annual(engine=test_engine).values, [1.1**3 - 1.0])
+
+        monkeypatch.setitem(vbt.settings.returns, "year_freq", None)
+        with pytest.raises(ValueError, match="Year frequency is None"):
+            _ = bday_sr.vbt.returns.annual(engine=test_engine)
+
+    @pytest.mark.parametrize(
+        "year_freq,expected_freq,expected_len",
+        [
+            ("365 days", "365D", 1),
+            ("365D", "365D", 1),
+            (pd.Timedelta(days=365), "365D", 1),
+            ("8760h", "8760h", 2),
+            (pd.offsets.Hour(8760), "8760h", 2),
+        ],
+    )
+    def test_annual_year_freq_units(self, test_engine, year_freq, expected_freq, expected_len):
+        dst_sr = pd.Series(
+            [0.1, 0.2],
+            index=pd.DatetimeIndex(["2020-03-09 00:00", "2021-03-08 23:30"], tz="US/Eastern"),
+            name="dst",
+        )
+        got = dst_sr.vbt.returns(year_freq=year_freq).annual(engine=test_engine)
+        assert got.index.freq == pd.tseries.frequencies.to_offset(expected_freq)
+        assert len(got) == expected_len
 
     def test_cumulative(self):
         pd.testing.assert_series_equal(

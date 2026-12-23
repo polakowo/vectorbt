@@ -435,7 +435,10 @@ class ArrayWrapper(Configured, PandasIndexer):
 
     @property
     def freq(self) -> tp.Optional[pd.Timedelta]:
-        """Index frequency."""
+        """Index frequency.
+
+        Returns `None` if no explicit frequency is set and `index` has a non-fixed
+        calendar frequency (such as `'B'`, `'W'`, or `'ME'`)."""
         from vectorbt._settings import settings
 
         array_wrapper_cfg = settings["array_wrapper"]
@@ -446,11 +449,15 @@ class ArrayWrapper(Configured, PandasIndexer):
         if freq is not None:
             return freq_to_timedelta(freq)
         if isinstance(self.index, DatetimeIndexes):
-            if self.index.freq is not None:
-                return freq_to_timedelta(self.index.freq)
-            if self.index.inferred_freq is not None:
-                return freq_to_timedelta(self.index.inferred_freq)
-        return freq
+            index_freq = self.index.freq
+            if index_freq is None:
+                index_freq = getattr(self.index, "inferred_freq", None)
+            if index_freq is not None:
+                try:
+                    return freq_to_timedelta(index_freq)
+                except ValueError:
+                    return None
+        return None
 
     def to_timedelta(
         self,

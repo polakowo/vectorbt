@@ -694,6 +694,21 @@ class TestArrayWrapper:
             sr2_wrapper.replace(index=pd.Index([datetime(2020, 1, 1), datetime(2020, 1, 2), datetime(2020, 1, 3)])).freq
             == day_dt
         )
+        non_fixed_indexes = [
+            pd.bdate_range("2020-01-01", periods=5, freq="B"),
+            pd.DatetimeIndex(["2020-01-02", "2020-01-03", "2020-01-06"], tz="UTC"),
+            pd.date_range("2020-01-01", periods=5, freq="W"),
+            pd.DatetimeIndex(["2020-01-05", "2020-01-12", "2020-01-19"]),
+            pd.date_range("2020-01-01", periods=5, freq="ME"),
+            pd.DatetimeIndex(["2020-01-31", "2020-02-29", "2020-03-31"]),
+            pd.period_range("2020-01-01", periods=5, freq="M"),
+        ]
+        for idx in non_fixed_indexes:
+            assert sr2_wrapper.replace(index=idx).freq is None
+            assert sr2_wrapper.replace(index=idx, freq="1D").freq == day_dt
+        for bad_freq in ["", "bad", "B", "W-SUN", "ME", pd.offsets.BusinessDay(), pd.offsets.MonthEnd()]:
+            with pytest.raises(ValueError):
+                _ = sr2_wrapper.replace(freq=bad_freq).freq
 
     def test_to_timedelta(self):
         sr = pd.Series([1, 2, np.nan], index=["x", "y", "z"], name="name")
@@ -714,6 +729,10 @@ class TestArrayWrapper:
                 columns=df.columns,
             ),
         )
+        bday_sr = pd.Series([1, 2, 3], index=pd.bdate_range("2020-01-01", periods=3, freq="B"))
+        with pytest.warns(UserWarning, match="Couldn't parse the frequency"):
+            out = array_wrapper.ArrayWrapper.from_obj(bday_sr).to_timedelta(bday_sr)
+        pd.testing.assert_series_equal(out, bday_sr)
 
     def test_wrap(self):
         pd.testing.assert_series_equal(
