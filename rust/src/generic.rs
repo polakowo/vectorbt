@@ -2105,6 +2105,10 @@ pub(crate) fn crossed_above_1d(arr1: &[f64], arr2: &[f64], wait: usize) -> Vec<b
                 out[i] = crossed_ago == wait as i64;
             }
         } else if arr1[i] == arr2[i] {
+            if crossed_ago != -1 {
+                // Already crossed, must go below again
+                was_below = false;
+            }
             crossed_ago = -1;
         } else {
             crossed_ago = -1;
@@ -3180,6 +3184,10 @@ pub fn crossed_above_rs<'py>(
                     crossed_ago = -1;
                     was_below = true;
                 } else {
+                    if crossed_ago != -1 {
+                        // Already crossed, must go below again
+                        was_below = false;
+                    }
                     crossed_ago = -1;
                 }
             }

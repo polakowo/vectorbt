@@ -1732,6 +1732,21 @@ class TestAccessors:
             sr3.vbt.crossed_above(sr4, wait=1), pd.Series([False, False, False, False, False, False, False])
         )
 
+    def test_crossed_touch(self):
+        # Touching the other array after a crossover isn't a new crossover
+        sr = pd.Series([1.0, 3.0, 2.0, 3.0, 3.0, 1.0, 2.0, 3.0, 3.0])
+        above = pd.Series([False, True, False, False, False, False, False, True, False])
+        above_wait = pd.Series([False, False, False, False, False, False, False, False, True])
+        pd.testing.assert_series_equal(sr.vbt.crossed_above(2), above)
+        pd.testing.assert_series_equal(sr.vbt.crossed_above(2, wait=1), above_wait)
+        pd.testing.assert_series_equal((-sr).vbt.crossed_below(-2), above)
+        pd.testing.assert_series_equal((-sr).vbt.crossed_below(-2, wait=1), above_wait)
+        df = pd.DataFrame({"a": sr, "b": -sr})
+        pd.testing.assert_frame_equal(
+            df.vbt.crossed_above([[2, -2]]),
+            pd.DataFrame({"a": above, "b": [False, False, False, False, False, True, False, False, False]}),
+        )
+
     def test_crossed_below_nb(self):
         sr1 = np.array([np.nan, 3, 2, 1, 2, 3, 4])
         sr2 = np.array([1, 2, 3, 4, 3, 2, 1])
