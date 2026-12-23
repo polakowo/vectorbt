@@ -75,6 +75,20 @@ ts = pd.DataFrame(
 )
 
 
+class TaStyleIndicator:
+    """Indicator laid out like those of `ta`: an output without return annotation."""
+
+    def __init__(self, close: pd.Series, window: int = 2):
+        pass
+
+    def out(self):
+        """Output.
+
+        Returns:
+            pandas.Series: New feature generated.
+        """
+
+
 class TestFactory:
     def test_config(self, tmp_path):
         F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p"], output_names=["out"])
@@ -2097,6 +2111,9 @@ class TestFactory:
         if ta_available:
             assert len(vbt.IndicatorFactory.get_ta_indicators()) > 0
 
+    def test_parse_ta_config_output_from_docstring(self):
+        assert vbt.IndicatorFactory.parse_ta_config(TaStyleIndicator)["output_names"] == ["out"]
+
     def test_from_ta(self):
         if ta_available:
             pd.testing.assert_frame_equal(
@@ -2137,6 +2154,12 @@ class TestFactory:
             pd.testing.assert_frame_equal(BollingerBands.run(ts, window=2, window_dev=2).bollinger_hband, target)
             pd.testing.assert_frame_equal(BollingerBands.run(ts, window=2, window_dev=2).bollinger_mavg, target - 1)
             pd.testing.assert_frame_equal(BollingerBands.run(ts, window=2, window_dev=2).bollinger_lband, target - 2)
+
+            close = pd.Series([1.0, 3.0, 2.0, 5.0, 4.0, 7.0, 6.0, 9.0, 7.0, 8.0])
+            params = dict(window=3, smooth1=2, smooth2=2)
+            expected = ta.momentum.StochRSIIndicator(close, **params).stochrsi_k()
+            actual = vbt.ta("StochRSIIndicator").run(close, **params).stochrsi_k
+            np.testing.assert_allclose(actual.values, expected.values)
 
 
 # ############# basic.py ############# #
