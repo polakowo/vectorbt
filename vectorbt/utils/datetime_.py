@@ -123,6 +123,14 @@ def _fromtimestamp_utc(ts: float) -> datetime:
     return datetime(1970, 1, 1, tzinfo=timezone.utc) + timedelta(seconds=ts)
 
 
+def _localize_datetime(dt: datetime, tz: tzinfo) -> datetime:
+    """Attach a timezone to a naive datetime using the UTC offset in effect at that datetime."""
+    if hasattr(tz, "localize"):
+        # pytz timezones default to local mean time if passed to `datetime.replace`
+        return tz.localize(dt)
+    return dt.replace(tzinfo=tz)
+
+
 def to_tzaware_datetime(
     dt_like: tp.DatetimeLike,
     naive_tz: tp.Optional[tp.TimezoneLike] = None,
@@ -136,7 +144,10 @@ def to_tzaware_datetime(
     Raw timestamps are localized to UTC, while naive datetime is localized to `naive_tz`.
     Set `naive_tz` to None to use the default value defined under `datetime` settings
     in `vectorbt._settings.settings`.
-    To explicitly convert the datetime to a timezone, use `tz` (uses `to_timezone`)."""
+    To explicitly convert the datetime to a timezone, use `tz` (uses `to_timezone`).
+
+    If `to_py_timezone` is enabled in the settings, the timezone of the result is a `datetime.timezone`
+    with the UTC offset in effect at the parsed datetime, not at the current time."""
     from vectorbt._settings import settings
 
     datetime_cfg = settings["datetime"]
@@ -187,11 +198,11 @@ def to_tzaware_datetime(
         raise ValueError("Couldn't parse the datetime")
 
     if not is_tz_aware(dt):
-        dt = dt.replace(tzinfo=to_timezone(naive_tz))
-    else:
-        dt = dt.replace(tzinfo=to_timezone(dt.tzinfo))
+        dt = _localize_datetime(dt, to_timezone(naive_tz, to_py_timezone=False))
     if tz is not None:
-        dt = dt.astimezone(to_timezone(tz))
+        dt = dt.astimezone(to_timezone(tz, to_py_timezone=False))
+    if datetime_cfg["to_py_timezone"]:
+        dt = dt.replace(tzinfo=timezone(dt.utcoffset()))
     return dt
 
 

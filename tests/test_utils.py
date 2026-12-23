@@ -2605,6 +2605,38 @@ class TestDatetime:
         with pytest.raises(ValueError, match="Couldn't parse the datetime"):
             datetime_.to_tzaware_datetime(value, naive_tz="UTC")
 
+    @pytest.mark.parametrize(
+        "value, utc_offset",
+        [
+            ("2024-01-15 12:00", -5),
+            ("2024-07-15 12:00", -4),
+        ],
+    )
+    def test_to_tzaware_datetime_dst(self, value, utc_offset):
+        # One of the two dates is always in the other half of the year than today
+        tz_name = "America/New_York"
+        expected = _datetime.fromisoformat(value).replace(tzinfo=_timezone(_timedelta(hours=utc_offset)))
+        aware = pd.Timestamp(value, tz=tz_name)
+        results = [
+            datetime_.to_tzaware_datetime(aware),
+            datetime_.to_tzaware_datetime(pytz.timezone(tz_name).localize(_datetime.fromisoformat(value))),
+            datetime_.to_tzaware_datetime(value, naive_tz=tz_name),
+            datetime_.to_tzaware_datetime(pd.Timestamp(value), naive_tz=pytz.timezone(tz_name)),
+            datetime_.to_tzaware_datetime(aware.tz_convert("UTC"), tz=tz_name),
+        ]
+        for result in results:
+            assert result == expected
+            assert result.utcoffset() == expected.utcoffset()
+            assert isinstance(result.tzinfo, _timezone)
+
+        vbt.settings.datetime["to_py_timezone"] = False
+        try:
+            result = datetime_.to_tzaware_datetime(value, naive_tz=tz_name)
+        finally:
+            vbt.settings.datetime["to_py_timezone"] = True
+        assert result == expected
+        assert result.utcoffset() == expected.utcoffset()
+
     def test_datetime_to_ms(self):
         assert (
             datetime_.datetime_to_ms(_datetime(2020, 1, 1))
