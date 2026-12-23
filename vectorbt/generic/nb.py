@@ -456,6 +456,8 @@ def bfill_1d_nb(a: tp.Array1d) -> tp.Array1d:
     !!! warning
         This operation looks ahead."""
     out = np.empty_like(a, dtype=a.dtype)
+    if a.shape[0] == 0:
+        return out
     lastval = a[-1]
     for i in range(a.shape[0] - 1, -1, -1):
         if np.isnan(a[i]):
@@ -480,6 +482,8 @@ def ffill_1d_nb(a: tp.Array1d) -> tp.Array1d:
 
     Numba equivalent to `pd.Series(a).fillna(method='ffill')`."""
     out = np.empty_like(a, dtype=a.dtype)
+    if a.shape[0] == 0:
+        return out
     lastval = a[0]
     for i in range(a.shape[0]):
         if np.isnan(a[i]):
