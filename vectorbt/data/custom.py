@@ -932,6 +932,10 @@ class AlpacaData(Data):
                 )
             ).df
 
+        # alpaca-py indexes bars by symbol and timestamp
+        if isinstance(df.index, pd.MultiIndex):
+            df = df.droplevel("symbol")
+
         # filter for OHLCV
         # remove extra columns
         df.drop(["trade_count", "vwap"], axis=1, errors="ignore", inplace=True)
