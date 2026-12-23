@@ -645,6 +645,24 @@ class TestGenericRustParity:
         for dispatch_func, nb_func, args in empty_col_cases:
             np.testing.assert_allclose(dispatch_func(*args, engine="rust"), nb_func(*args), equal_nan=True)
 
+        empty_1d = np.empty(0, dtype=np.float64)
+        for dispatch_func, nb_func in (
+            (dispatch.bfill_1d, nb.bfill_1d_nb),
+            (dispatch.ffill_1d, nb.ffill_1d_nb),
+        ):
+            np.testing.assert_array_equal(dispatch_func(empty_1d, engine="rust"), nb_func(empty_1d))
+
+        for empty_rows in (
+            np.empty((0, 3), dtype=np.float64, order="C"),
+            np.empty((0, 3), dtype=np.float64, order="F"),
+            np.empty((0, 0), dtype=np.float64, order="C"),
+        ):
+            for dispatch_func, nb_func in (
+                (dispatch.bfill, nb.bfill_nb),
+                (dispatch.ffill, nb.ffill_nb),
+            ):
+                np.testing.assert_array_equal(dispatch_func(empty_rows, engine="rust"), nb_func(empty_rows))
+
     def test_record_outputs_match_numba(self):
         ts = np.array(
             [

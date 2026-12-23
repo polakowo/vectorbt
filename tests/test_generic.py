@@ -309,6 +309,32 @@ class TestAccessors:
         pd.testing.assert_series_equal(df["a"].vbt.ffill(), df["a"].ffill())
         pd.testing.assert_frame_equal(df.vbt.ffill(), df.ffill())
 
+    @pytest.mark.parametrize("method", ["bfill", "ffill"])
+    @pytest.mark.parametrize("dtype", [np.float64, np.float32, np.int64, np.bool_])
+    def test_bfill_ffill_empty(self, method, dtype):
+        kernel_1d = getattr(nb, f"{method}_1d_nb")
+        kernel_2d = getattr(nb, f"{method}_nb")
+        py_1d = getattr(kernel_1d, "py_func", kernel_1d)
+        py_2d = getattr(kernel_2d, "py_func", kernel_2d)
+        checked_1d = njit(boundscheck=True)(py_1d)
+
+        empty_1d = np.empty(0, dtype=dtype)
+        for res_1d in (kernel_1d(empty_1d), py_1d(empty_1d), checked_1d(empty_1d)):
+            assert res_1d.shape == (0,)
+            assert res_1d.dtype == dtype
+
+        for shape in ((0, 2), (0, 0), (2, 0)):
+            for order in ("C", "F"):
+                empty_2d = np.empty(shape, dtype=dtype, order=order)
+                for res_2d in (kernel_2d(empty_2d), py_2d(empty_2d)):
+                    assert res_2d.shape == shape
+                    assert res_2d.dtype == dtype
+
+        sr = pd.Series(np.empty(0, dtype=dtype), name="s")
+        frame = pd.DataFrame(np.empty((0, 2), dtype=dtype), columns=["a", "b"])
+        pd.testing.assert_series_equal(getattr(sr.vbt, method)(engine="numba"), getattr(sr, method)())
+        pd.testing.assert_frame_equal(getattr(frame.vbt, method)(engine="numba"), getattr(frame, method)())
+
     def test_product(self):
         assert df["a"].vbt.product() == df["a"].product()
         np.testing.assert_array_equal(df.vbt.product(), df.product())
