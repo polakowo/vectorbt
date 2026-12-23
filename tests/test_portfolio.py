@@ -11489,3 +11489,29 @@ def test_get_positions_non_monotonic_col_idxs():
     col_map = (np.array([1, 0, 3, 2], dtype=np.int64), np.array([2, 2], dtype=np.int64))
     actual = nb.get_positions_nb(reordered, col_map)
     record_arrays_close(actual, expected)
+
+
+def test_fill_position_record_from_idxs_matches_fill_position_record():
+    """fill_position_record_from_idxs_nb must match fill_position_record_nb across all fields."""
+    close = pd.DataFrame(
+        {"a": [10.0, 11.0, 12.0, 15.0], "b": [50.0, 45.0, 40.0, 35.0]},
+        index=pd.date_range("2020-01-01", periods=4, freq="D"),
+    )
+    size = pd.DataFrame(
+        {"a": [1.0, 2.0, 1.5, -4.5], "b": [-1.0, -2.0, 3.0, 0.0]},
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, fees=0.002, fixed_fees=0.5, init_cash=1000.0)
+    trades = pf.entry_trades.records_arr
+
+    # Interleave so column "a"'s 3 trades sit at non-contiguous indices.
+    order = np.argsort(trades["entry_idx"], kind="stable")
+    interleaved = trades[order].copy()
+    tidxs_a = np.flatnonzero(interleaved["col"] == 0).astype(np.int64)
+    assert len(tidxs_a) == 3
+
+    expected = np.empty(1, dtype=vbt.portfolio.enums.trade_dt)
+    actual = np.empty(1, dtype=vbt.portfolio.enums.trade_dt)
+    nb.fill_position_record_nb(expected[0], 7, interleaved[tidxs_a])
+    nb.fill_position_record_from_idxs_nb(actual[0], 7, interleaved, tidxs_a)
+    record_arrays_close(actual, expected)
