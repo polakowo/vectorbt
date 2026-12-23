@@ -1449,6 +1449,37 @@ class TestBinanceData:
         np.testing.assert_array_equal(new_data.get("Open").values, np.array([100.0, 101.0, 102.0, 103.0]))
 
 
+class TestAlpacaData:
+    @pytest.mark.parametrize(
+        "symbols, client_name, method_name",
+        [
+            (["AAPL", "MSFT"], "StockHistoricalDataClient", "get_stock_bars"),
+            (["BTC/USD", "ETH/USD"], "CryptoHistoricalDataClient", "get_crypto_bars"),
+        ],
+    )
+    def test_download_and_update_timestamp_index(self, monkeypatch, symbols, client_name, method_name):
+        pytest.importorskip("alpaca.data")
+        from alpaca.data import historical
+        from alpaca.data.models import BarSet
+
+        days = [2, 3]
+
+        def get_bars(client, request):
+            bars = [dict(t=f"2024-01-0{d}T05:00:00Z", o=d, h=d, l=d, c=d, v=d, n=1, vw=d) for d in days]
+            return BarSet({request.symbol_or_symbols: bars})
+
+        monkeypatch.setattr(getattr(historical, client_name), method_name, get_bars)
+        data = vbt.AlpacaData.download(symbols, start="2024-01-01", end="2024-01-10", api_key="test", secret_key="test")
+        index = pd.DatetimeIndex(["2024-01-02 05:00", "2024-01-03 05:00"], tz="UTC", name="timestamp")
+        expected = pd.DataFrame([[2.0, 2.0], [3.0, 3.0]], index=index, columns=pd.Index(symbols, name="symbol"))
+        pd.testing.assert_frame_equal(data.get("Close"), expected, check_freq=False, check_index_type=False)
+
+        days.append(4)
+        close = data.update().get("Close")
+        assert close.index[-1] == pd.Timestamp("2024-01-04 05:00", tz="UTC")
+        np.testing.assert_array_equal(close.values, [[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]])
+
+
 # ############# updater.py ############# #
 
 
