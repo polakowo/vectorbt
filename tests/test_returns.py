@@ -121,6 +121,17 @@ class TestAccessors:
             _ = bday_rets.vbt.returns.ann_factor
         assert bday_rets.vbt.returns(freq="1D", year_freq="252D").ann_factor == 252.0
 
+    @pytest.mark.parametrize("dtype", [np.uint16, np.uint64])
+    def test_from_value_unsigned_decline(self, dtype):
+        prices = pd.Series([100, 80, 90], dtype=dtype)
+        returns = pd.Series.vbt.returns.from_value(prices, init_value=dtype(125), engine="numba").obj
+        pd.testing.assert_series_equal(returns, pd.Series([-0.2, -0.2, 0.125]))
+
+    def test_get_return_unsigned_single_tick(self):
+        start = np.uint64(2**53 + 1)
+        end = np.uint64(2**53)
+        assert vbt.returns.nb.get_return_nb(start, end) == -1.0 / float(start)
+
     def test_from_value(self):
         pd.testing.assert_series_equal(pd.Series.vbt.returns.from_value(ts["a"]).obj, ts["a"].pct_change())
         pd.testing.assert_frame_equal(pd.DataFrame.vbt.returns.from_value(ts).obj, ts.pct_change())

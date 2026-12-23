@@ -39,6 +39,9 @@ def get_return_nb(input_value: float, output_value: float) -> float:
         if output_value == 0:
             return 0.0
         return np.inf * np.sign(output_value)
+    if isinstance(input_value, (np.uint8, np.uint16, np.uint32, np.uint64)) and output_value < input_value:
+        # Take the unsigned difference first to avoid wraparound without losing single ticks.
+        return -float(input_value - output_value) / input_value
     return_value = (output_value - input_value) / input_value
     if input_value < 0:
         return_value *= -1
