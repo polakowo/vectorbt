@@ -447,6 +447,8 @@ def omega_ratio_1d_nb(
     numer = np.sum(returns_less_thresh[returns_less_thresh > 0.0])
     denom = -1.0 * np.sum(returns_less_thresh[returns_less_thresh < 0.0])
     if denom == 0.0:
+        if numer == 0.0:
+            return np.nan
         return np.inf
     return numer / denom
 

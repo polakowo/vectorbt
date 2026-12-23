@@ -529,6 +529,9 @@ pub(crate) fn omega_ratio_1d(returns: &[f64], ann_factor: f64, risk_free: f64, r
         }
     }
     if denom == 0.0 {
+        if numer == 0.0 {
+            return f64::NAN;
+        }
         return f64::INFINITY;
     }
     numer / denom

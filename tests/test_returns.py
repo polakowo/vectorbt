@@ -560,6 +560,21 @@ class TestAccessors:
             ),
         )
 
+    def test_omega_ratio_zero_returns(self, test_engine):
+        # Zero returns have no gains and no losses around the threshold, so the ratio is undefined
+        flat_rets = pd.DataFrame(
+            {"zero": [0.0, 0.0, 0.0], "pos": [0.25, 0.25, 0.25], "neg": [-0.25, -0.25, -0.25]},
+            index=rets.index[:3],
+        )
+        pd.testing.assert_series_equal(
+            flat_rets.vbt.returns.omega_ratio(risk_free=0.0, required_return=0.0, engine=test_engine),
+            pd.Series([np.nan, np.inf, 0.0], index=flat_rets.columns, name="omega_ratio"),
+        )
+        pd.testing.assert_frame_equal(
+            flat_rets.vbt.returns.rolling_omega_ratio(2, risk_free=0.0, required_return=0.0, engine=test_engine),
+            pd.DataFrame([[np.nan, np.inf, 0.0]] * 3, index=flat_rets.index, columns=flat_rets.columns),
+        )
+
     def test_sharpe_ratio(self):
         assert isclose(rets["a"].vbt.returns.sharpe_ratio(risk_free=0.01), 29.052280196490333)
         pd.testing.assert_series_equal(
