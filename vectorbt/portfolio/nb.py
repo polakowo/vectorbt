@@ -6409,33 +6409,95 @@ def trade_losing_streak_nb(records: tp.RecordArray) -> tp.Array1d:
 def fill_position_record_nb(record: tp.Record, id_: int, trade_records: tp.RecordArray) -> None:
     """Fill a position record by aggregating trade records."""
     # Aggregate trades
-    col = trade_records["col"][0]
-    size = np.sum(trade_records["size"])
-    entry_idx = trade_records["entry_idx"][0]
-    entry_price = np.sum(trade_records["size"] * trade_records["entry_price"]) / size
-    entry_fees = np.sum(trade_records["entry_fees"])
-    exit_idx = trade_records["exit_idx"][-1]
-    exit_price = np.sum(trade_records["size"] * trade_records["exit_price"]) / size
-    exit_fees = np.sum(trade_records["exit_fees"])
-    direction = trade_records["direction"][-1]
-    status = trade_records["status"][-1]
-    pnl, ret = get_trade_stats_nb(size, entry_price, entry_fees, exit_price, exit_fees, direction)
+    first_record = trade_records[0]
+    last_record = trade_records[-1]
+    col = first_record["col"]
+    entry_idx = first_record["entry_idx"]
+    exit_idx = last_record["exit_idx"]
+    direction = last_record["direction"]
+    status = last_record["status"]
 
-    # Save position
-    record["id"] = id_
-    record["col"] = col
-    record["size"] = size
-    record["entry_idx"] = entry_idx
-    record["entry_price"] = entry_price
-    record["entry_fees"] = entry_fees
-    record["exit_idx"] = exit_idx
-    record["exit_price"] = exit_price
-    record["exit_fees"] = exit_fees
-    record["pnl"] = pnl
-    record["return"] = ret
-    record["direction"] = direction
-    record["status"] = status
-    record["parent_id"] = id_
+    size = 0.0
+    entry_gross_sum = 0.0
+    entry_fees = 0.0
+    exit_gross_sum = 0.0
+    exit_fees = 0.0
+    for i in range(len(trade_records)):
+        trade_record = trade_records[i]
+        trade_size = trade_record["size"]
+        size += trade_size
+        entry_gross_sum += trade_size * trade_record["entry_price"]
+        entry_fees += trade_record["entry_fees"]
+        exit_gross_sum += trade_size * trade_record["exit_price"]
+        exit_fees += trade_record["exit_fees"]
+
+    entry_price = entry_gross_sum / size
+    exit_price = exit_gross_sum / size
+    fill_trade_record_nb(
+        record,
+        id_,
+        col,
+        size,
+        entry_idx,
+        entry_price,
+        entry_fees,
+        exit_idx,
+        exit_price,
+        exit_fees,
+        direction,
+        status,
+        id_,
+    )
+
+
+@njit(cache=True)
+def fill_position_record_from_idxs_nb(
+    record: tp.Record,
+    id_: int,
+    trade_records: tp.RecordArray,
+    tidxs: tp.Array1d,
+) -> None:
+    """Fill a position record by aggregating trade records at the given indices."""
+    # Aggregate trades without copying trade_records[tidxs]
+    first_record = trade_records[tidxs[0]]
+    last_record = trade_records[tidxs[-1]]
+    col = first_record["col"]
+    entry_idx = first_record["entry_idx"]
+    exit_idx = last_record["exit_idx"]
+    direction = last_record["direction"]
+    status = last_record["status"]
+
+    size = 0.0
+    entry_gross_sum = 0.0
+    entry_fees = 0.0
+    exit_gross_sum = 0.0
+    exit_fees = 0.0
+    for i in range(len(tidxs)):
+        trade_record = trade_records[tidxs[i]]
+        trade_size = trade_record["size"]
+        size += trade_size
+        entry_gross_sum += trade_size * trade_record["entry_price"]
+        entry_fees += trade_record["entry_fees"]
+        exit_gross_sum += trade_size * trade_record["exit_price"]
+        exit_fees += trade_record["exit_fees"]
+
+    entry_price = entry_gross_sum / size
+    exit_price = exit_gross_sum / size
+    fill_trade_record_nb(
+        record,
+        id_,
+        col,
+        size,
+        entry_idx,
+        entry_price,
+        entry_fees,
+        exit_idx,
+        exit_price,
+        exit_fees,
+        direction,
+        status,
+        id_,
+    )
 
 
 @njit(cache=True)
@@ -6517,7 +6579,7 @@ def get_positions_nb(trade_records: tp.RecordArray, col_map: tp.ColMap) -> tp.Re
                 if last_position_id != -1:
                     if c - from_c > 1:
                         pos_tidxs = col_idxs[col_start_idx + from_c : col_start_idx + c]
-                        fill_position_record_nb(records[pidx], pidx, trade_records[pos_tidxs])
+                        fill_position_record_from_idxs_nb(records[pidx], pidx, trade_records, pos_tidxs)
                     else:
                         # Speed up
                         copy_trade_record_nb(records[pidx], trade_records[col_idxs[col_start_idx + from_c]])
@@ -6529,7 +6591,7 @@ def get_positions_nb(trade_records: tp.RecordArray, col_map: tp.ColMap) -> tp.Re
 
         if col_len - from_c > 1:
             pos_tidxs = col_idxs[col_start_idx + from_c : col_start_idx + col_len]
-            fill_position_record_nb(records[pidx], pidx, trade_records[pos_tidxs])
+            fill_position_record_from_idxs_nb(records[pidx], pidx, trade_records, pos_tidxs)
         else:
             # Speed up
             copy_trade_record_nb(records[pidx], trade_records[col_idxs[col_start_idx + from_c]])
