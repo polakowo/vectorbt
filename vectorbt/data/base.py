@@ -654,6 +654,7 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
             new_data[k] = new_obj
 
         # Align index and columns
+        new_index_by_symbol = {k: v.index for k, v in new_data.items()}
         new_data = self.align_index(new_data, missing=self.missing_index)
         new_data = self.align_columns(new_data, missing=self.missing_columns)
 
@@ -673,8 +674,12 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                     v = v[column]
             else:
                 v = v[self.data[k].columns]
+            # Rows that alignment added for this symbol must not replace stored rows
+            filler = v.index.isin(self.data[k].index) & ~v.index.isin(new_index_by_symbol[k])
             v = pd.concat((self.data[k], v), axis=0)
-            v = v[~v.index.duplicated(keep="last")]
+            index = v.index[~v.index.duplicated(keep="last")]
+            v = v[np.concatenate((np.ones(len(self.data[k]), dtype=bool), ~filler))]
+            v = v[~v.index.duplicated(keep="last")].reindex(index)
             if isinstance(v.index, pd.DatetimeIndex):
                 v.index.freq = v.index.inferred_freq
             new_data[k] = v

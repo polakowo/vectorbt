@@ -514,6 +514,33 @@ class TestData:
         assert updated.wrapper.ndim == 1
 
     @pytest.mark.parametrize(
+        "new_b, expected_b",
+        [
+            # B has nothing new
+            (pd.Series([], index=pd.DatetimeIndex([]), dtype=float), [10.0, 20.0, 30.0, np.nan]),
+            # B starts later than A
+            (pd.Series([31.0, 41.0], index=pd.date_range("2020-01-03", periods=2)), [10.0, 20.0, 31.0, 41.0]),
+            # B returns NaN itself
+            (pd.Series([np.nan], index=pd.date_range("2020-01-03", periods=1)), [10.0, 20.0, np.nan, np.nan]),
+        ],
+    )
+    def test_update_keeps_stored_values(self, new_b, expected_b):
+        index = pd.date_range("2020-01-01", periods=4)
+        updates = {"A": pd.Series([2.0, 3.0, 4.0], index=index[1:]), "B": new_b}
+
+        class UpdatingData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return updates[symbol]
+
+        data = UpdatingData.from_data(
+            {"A": pd.Series([1.0, 2.0, 3.0], index=index[:3]), "B": pd.Series([10.0, 20.0, 30.0], index=index[:3])}
+        )
+        with pytest.warns(UserWarning, match="Symbols have mismatching index"):
+            updated = data.update()
+        pd.testing.assert_series_equal(updated.data["A"], pd.Series([1.0, 2.0, 3.0, 4.0], index=index))
+        pd.testing.assert_series_equal(updated.data["B"], pd.Series(expected_b, index=index))
+
+    @pytest.mark.parametrize(
         "columns, expected",
         [
             (pd.Index([None, 0], dtype=object), 10.0),
