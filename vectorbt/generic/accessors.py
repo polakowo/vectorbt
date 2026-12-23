@@ -1629,7 +1629,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         return self.scale(with_mean=True, with_std=True, **kwargs)
 
     def rebase(self, base: float, wrap_kwargs: tp.KwargsLike = None, engine: tp.Optional[str] = None) -> tp.SeriesFrame:
-        """Rebase all series to a given intial base.
+        """Rebase all series to a given initial base.
 
         This makes comparing/plotting different series together easier.
         Will forward and backward fill NaN values."""

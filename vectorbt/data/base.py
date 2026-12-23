@@ -801,7 +801,7 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
 
         Args:
             column (str): Name of the column to plot.
-            base (float): Rebase all series of a column to a given intial base.
+            base (float): Rebase all series of a column to a given initial base.
 
                 !!! note
                     The column should contain prices.
