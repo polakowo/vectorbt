@@ -1169,6 +1169,7 @@ Similarly to stats, we can attach subplots to any new indicator class:
 
 import inspect
 import itertools
+import re
 import warnings
 from collections import Counter
 from collections import OrderedDict
@@ -3851,7 +3852,7 @@ Other keyword arguments are passed to `{0}.run`.""".format(
             if not attr.startswith("_"):
                 if inspect.signature(getattr(ind_cls, attr)).return_annotation == pd.Series:
                     output_names.append(attr)
-                elif "Returns:\n            pandas.Series" in getattr(ind_cls, attr).__doc__:
+                elif re.search(r"Returns:\s+pandas\.Series", getattr(ind_cls, attr).__doc__ or ""):
                     output_names.append(attr)
 
         return dict(
