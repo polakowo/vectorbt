@@ -224,13 +224,13 @@ class OHLCVDFAccessor(GenericDFAccessor):  # pragma: no cover
             ),
             lowest_price=dict(
                 title="Lowest Price",
-                calc_func=lambda ohlc: ohlc.values.min(),
+                calc_func=lambda ohlc: ohlc.min().min(),
                 resolve_ohlc=True,
                 tags=["ohlcv", "ohlc"],
             ),
             highest_price=dict(
                 title="Highest Price",
-                calc_func=lambda ohlc: ohlc.values.max(),
+                calc_func=lambda ohlc: ohlc.max().max(),
                 resolve_ohlc=True,
                 tags=["ohlcv", "ohlc"],
             ),
@@ -248,13 +248,13 @@ class OHLCVDFAccessor(GenericDFAccessor):  # pragma: no cover
             ),
             lowest_volume=dict(
                 title="Lowest Volume",
-                calc_func=lambda volume: volume.values.min(),
+                calc_func=lambda volume: volume.min(),
                 resolve_volume=True,
                 tags=["ohlcv", "volume"],
             ),
             highest_volume=dict(
                 title="Highest Volume",
-                calc_func=lambda volume: volume.values.max(),
+                calc_func=lambda volume: volume.max(),
                 resolve_volume=True,
                 tags=["ohlcv", "volume"],
             ),

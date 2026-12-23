@@ -1935,3 +1935,29 @@ class TestAccessors:
         assert stats_df.shape == (3, 8)
         pd.testing.assert_index_equal(stats_df.index, df.vbt.wrapper.columns)
         pd.testing.assert_index_equal(stats_df.columns, stats_index)
+
+    def test_ohlcv_stats_nan(self):
+        ohlcv = pd.DataFrame(
+            {
+                "Open": [np.nan, 10.0, 11.0, np.nan],
+                "High": [np.nan, 12.0, 13.0, np.nan],
+                "Low": [np.nan, 9.0, 10.0, np.nan],
+                "Close": [np.nan, 11.0, 12.0, np.nan],
+                "Volume": [np.nan, 200.0, 100.0, np.nan],
+            }
+        )
+        metrics = [
+            "first_price",
+            "lowest_price",
+            "highest_price",
+            "last_price",
+            "first_volume",
+            "lowest_volume",
+            "highest_volume",
+            "last_volume",
+        ]
+        stats = ohlcv.vbt.ohlcv.stats(metrics=metrics)
+        assert stats.tolist() == [10.0, 9.0, 13.0, 12.0, 200.0, 100.0, 200.0, 100.0]
+
+        # Without any valid value there is nothing to report
+        assert (ohlcv * np.nan).vbt.ohlcv.stats(metrics=metrics).isnull().all()
