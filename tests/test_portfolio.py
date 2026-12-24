@@ -1506,6 +1506,21 @@ class TestFromOrders:
             ),
         )
 
+    @pytest.mark.parametrize("seed, expected", [(0, 0), (None, 42)])
+    def test_from_orders_forwards_seed(self, monkeypatch, seed, expected):
+        # Check the dispatch boundary even without Rust. An explicit zero must override the setting.
+        monkeypatch.setitem(vbt.settings.portfolio, "seed", 42)
+        simulate = dispatch.simulate_from_orders
+        received = []
+
+        def capture(*args, **kwargs):
+            received.append(kwargs.get("seed"))
+            return simulate(*args, **kwargs)
+
+        monkeypatch.setattr(dispatch, "simulate_from_orders", capture)
+        vbt.Portfolio.from_orders(price, size=1.0, reject_prob=0.5, seed=seed, engine="numba")
+        assert received == [expected]
+
     def test_reject_prob(self):
         record_arrays_close(
             from_orders_both(size=order_size_one, reject_prob=[[0.0, 0.5, 1.0]], seed=42).order_records,
