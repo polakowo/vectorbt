@@ -167,7 +167,7 @@ ReturnsAccessorT = tp.TypeVar("ReturnsAccessorT", bound="ReturnsAccessor")
 def _is_subday_freq(freq: tp.FrequencyLike) -> bool:
     """Return whether `freq` was explicitly specified in sub-day units."""
     if isinstance(freq, pd.offsets.BaseOffset):
-        return isinstance(freq, pd.offsets.Tick)
+        return isinstance(freq, pd.offsets.Tick) and not isinstance(freq, pd.offsets.Day)
     if isinstance(freq, np.timedelta64):
         return np.datetime_data(freq)[0] not in ("D", "W", "M", "Y")
     if isinstance(freq, str):
@@ -370,12 +370,13 @@ class ReturnsAccessor(GenericAccessor):
             return self.obj
         resample_freq: tp.PandasFrequencyLike = year_freq
         raw_year_freq = self._get_raw_year_freq()
-        if (
-            year_freq.days > 0
-            and year_freq == pd.Timedelta(days=year_freq.days)
-            and (raw_year_freq is None or not _is_subday_freq(raw_year_freq))
-        ):
-            resample_freq = f"{year_freq.days}D"
+        if year_freq.days > 0 and year_freq == pd.Timedelta(days=year_freq.days):
+            if raw_year_freq is not None and _is_subday_freq(raw_year_freq):
+                resample_freq = (
+                    raw_year_freq if isinstance(raw_year_freq, (str, pd.offsets.BaseOffset)) else year_freq
+                )
+            else:
+                resample_freq = f"{year_freq.days}D"
         return self.resample_total_return(resample_freq, engine=engine, **kwargs)
 
     def cumulative(
