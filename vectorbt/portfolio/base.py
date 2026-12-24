@@ -2035,6 +2035,7 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
             max_logs=max_logs,
             init_temp_records=init_temp_records,
             flex_2d=close.ndim == 2,
+            seed=seed,
             engine=engine,
         )
 
