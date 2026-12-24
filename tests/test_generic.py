@@ -1045,6 +1045,31 @@ class TestAccessors:
             ).rename(test_name),
         )
 
+    @pytest.mark.parametrize("method, value", [("idxmin", np.inf), ("idxmax", -np.inf)])
+    def test_infinite_extrema(self, method, value):
+        """Select the first valid extremum per column and leave all-missing columns empty."""
+        frame = pd.DataFrame(
+            {
+                "infinite": [np.nan, value, value],
+                "finite": [np.nan, 1.0, 1.0],
+                "first": [value, np.nan, value],
+                "missing": [np.nan, np.nan, np.nan],
+            },
+            index=["start", "middle", "end"],
+        )
+        assert getattr(frame["infinite"].vbt, method)() == "middle"
+        result = getattr(frame.vbt, method)()
+        assert result[["infinite", "finite", "first"]].tolist() == ["middle", "middle", "start"]
+        assert pd.isna(result["missing"])
+
+    @pytest.mark.parametrize("method, value", [("idxmin", np.inf), ("idxmax", -np.inf)])
+    def test_grouped_infinite_extrema(self, method, value):
+        """The first valid infinity depends on the group's flattening order."""
+        frame = pd.DataFrame([[np.nan, value], [value, np.nan]], index=["first", "second"])
+        select = getattr(frame.vbt, method)
+        assert select(group_by=True, engine="numba", order="C") == "first"
+        assert select(group_by=True, engine="numba", order="F") == "second"
+
     def test_describe(self):
         pd.testing.assert_series_equal(df["a"].vbt.describe(), df["a"].describe())
         pd.testing.assert_frame_equal(df.vbt.describe(percentiles=None), df.describe(percentiles=None))

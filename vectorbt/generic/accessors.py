@@ -1139,6 +1139,18 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
 
         return self.wrapper.wrap_reduced(np.sum(~np.isnan(self.to_2d_array()), axis=0), group_by=False, **wrap_kwargs)
 
+    def _idx_extreme(self, nanargfunc: tp.Callable) -> tp.Array1d:
+        obj = self.to_2d_array()
+        out = np.full(obj.shape[1], np.nan, dtype=object)
+        cols = np.flatnonzero(~np.all(np.isnan(obj), axis=0))
+        idx = nanargfunc(obj[:, cols], axis=0)
+        # A missing entry can tie with infinity. In those columns every valid value is a tie.
+        missing = np.isnan(obj[idx, cols])
+        if missing.any():
+            idx[missing] = np.argmin(np.isnan(obj[:, cols[missing]]), axis=0)
+        out[cols] = self.wrapper.index[idx]
+        return out
+
     def idxmin(
         self,
         group_by: tp.GroupByLike = None,
@@ -1160,11 +1172,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
                 wrap_kwargs=wrap_kwargs,
             )
 
-        obj = self.to_2d_array()
-        out = np.full(obj.shape[1], np.nan, dtype=object)
-        nan_mask = np.all(np.isnan(obj), axis=0)
-        out[~nan_mask] = self.wrapper.index[nanargmin(obj[:, ~nan_mask], axis=0)]
-        return self.wrapper.wrap_reduced(out, group_by=False, **wrap_kwargs)
+        return self.wrapper.wrap_reduced(self._idx_extreme(nanargmin), group_by=False, **wrap_kwargs)
 
     def idxmax(
         self,
@@ -1187,11 +1195,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
                 wrap_kwargs=wrap_kwargs,
             )
 
-        obj = self.to_2d_array()
-        out = np.full(obj.shape[1], np.nan, dtype=object)
-        nan_mask = np.all(np.isnan(obj), axis=0)
-        out[~nan_mask] = self.wrapper.index[nanargmax(obj[:, ~nan_mask], axis=0)]
-        return self.wrapper.wrap_reduced(out, group_by=False, **wrap_kwargs)
+        return self.wrapper.wrap_reduced(self._idx_extreme(nanargmax), group_by=False, **wrap_kwargs)
 
     def describe(
         self,

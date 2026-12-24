@@ -541,6 +541,14 @@ class TestMappedArray:
             pd.Series([6, 3], index=pd.Index(["g1", "g2"], dtype="object")).rename("count"),
         )
 
+    @pytest.mark.parametrize("method, value", [("idxmin", np.inf), ("idxmax", -np.inf)])
+    def test_infinite_extrema(self, method, value):
+        """Map the first valid infinite record through its row index, even when records are out of order."""
+        mapped = vbt.MappedArray(
+            wrapper, np.array([np.nan, value, value]), np.array([0, 0, 0]), idx_arr=np.array([1, 2, 0])
+        )
+        assert getattr(mapped, method)()["a"] == "z"
+
     def test_idxmin(self):
         assert mapped_array["a"].idxmin() == mapped_array["a"].to_pd().idxmin()
         expected = mapped_array.to_pd().apply(lambda sr: sr.idxmin() if sr.notna().any() else np.nan).rename("idxmin")
