@@ -2734,6 +2734,31 @@ class TestExitTrades:
             assert stats["Win Rate [%]"] == pytest.approx(expected)
         assert pf.stats(metrics=["win_rate"], settings=settings)["Win Rate [%]"] == pytest.approx(expected)
 
+    @pytest.mark.parametrize("trades_type", ["entry_trades", "exit_trades", "positions"])
+    def test_first_start_last_end_stats_grouped(self, trades_type):
+        # Records are sorted by column, but the trades of "a" come after the trades of "b". Column "c" has no trades.
+        index = pd.date_range("2020-01-01", periods=6)
+        size = pd.DataFrame(
+            {
+                "a": [0.0, 0.0, 0.0, 1.0, -1.0, 0.0],
+                "b": [1.0, -1.0, 0.0, 0.0, 0.0, 0.0],
+                "c": [0.0, 0.0, 0.0, 0.0, 0.0, 0.0],
+            },
+            index=index,
+        )
+        close = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], index=index)
+        trades = getattr(vbt.Portfolio.from_orders(close, size), trades_type)
+        metrics = ["first_trade_start", "last_trade_end"]
+
+        stats = trades.stats(metrics=metrics, group_by=True)
+        assert stats["First Trade Start"] == index[0]
+        assert stats["Last Trade End"] == index[4]
+
+        stats_df = trades.stats(metrics=metrics, agg_func=None)
+        assert stats_df["First Trade Start"].tolist()[:2] == [index[3], index[0]]
+        assert stats_df["Last Trade End"].tolist()[:2] == [index[4], index[1]]
+        assert stats_df.loc["c"].isna().all()
+
     def test_winning_streak(self):
         np.testing.assert_array_almost_equal(exit_trades["a"].winning_streak.values, np.array([1, 2, 3, 0]))
         np.testing.assert_array_almost_equal(
