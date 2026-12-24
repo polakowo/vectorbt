@@ -9715,6 +9715,33 @@ class TestPortfolio:
         pd.testing.assert_series_equal(pf_grouped.positions.count(), result)
         pd.testing.assert_series_equal(pf_shared.positions.count(), result)
 
+    @pytest.mark.parametrize("direction", ["longonly", "shortonly"])
+    @pytest.mark.parametrize("trades_type", ["entrytrades", "exittrades", "positions"])
+    def test_open_trade_pnl_trailing_nan_close(self, trades_type, direction):
+        close = pd.Series([100.0, 110.0, 120.0, np.nan])
+        # Half of the position is closed at 110, the other half is still open and last priced at 120
+        size = pd.Series([2.0, -1.0, np.nan, np.nan])
+        pf = vbt.Portfolio.from_orders(
+            close, size, direction=direction, fees=0.01, init_cash=1000, trades_type=trades_type
+        )
+        total_profit = 30.0 - 3.1 if direction == "longonly" else -30.0 - 3.1
+        np.testing.assert_allclose(pf.total_profit(), total_profit)
+        np.testing.assert_allclose(pf.trades.pnl.sum(), total_profit)
+        np.testing.assert_allclose(pf.get_trades(close=None).pnl.sum(), total_profit)
+
+        # The last price is unknown if close should not be filled
+        pf = pf.replace(fillna_close=False)
+        assert np.isnan(pf.trades.open.pnl.values).all()
+
+    @pytest.mark.parametrize("fillna_close", [False, True])
+    def test_trades_keep_missing_close(self, fillna_close):
+        close = pd.Series([100.0, np.nan, 120.0, 130.0])
+        size = pd.Series([np.nan, 1.0, np.nan, -1.0])
+        pf = vbt.Portfolio.from_orders(close, size, price=[100.0, 110.0, 120.0, 130.0], fillna_close=fillna_close)
+        pd.testing.assert_series_equal(pf.trades.close, close)
+        # Without a close on the entry bar, the trade is marked at its entry price of 110 and never loses
+        assert pf.trades.barwise_profit_factor() == np.inf
+
     def test_drawdowns(self):
         record_arrays_close(
             pf.drawdowns.values,

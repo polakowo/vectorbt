@@ -1435,7 +1435,7 @@ from vectorbt.portfolio.decorators import attach_returns_acc_methods
 from vectorbt.portfolio.enums import *
 from vectorbt.portfolio.logs import Logs
 from vectorbt.portfolio.orders import Orders
-from vectorbt.portfolio.trades import Trades, EntryTrades, ExitTrades, Positions
+from vectorbt.portfolio.trades import Trades, TradesT, EntryTrades, ExitTrades, Positions
 from vectorbt.returns import dispatch as returns_dispatch
 from vectorbt.returns.accessors import ReturnsAccessor
 from vectorbt.signals.generators import RANDNX, RPROBNX
@@ -1517,7 +1517,7 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         call_seq (array_like of int): Sequence of calls per row and group. Defaults to None.
         fillna_close (bool): Whether to forward and backward fill NaN values in `close`.
 
-            Applied after the simulation to avoid NaNs in asset value.
+            Applied after the simulation to avoid NaNs in asset value and in the PnL of open trades.
 
             See `Portfolio.get_filled_close`.
         trades_type (str or int): Default `vectorbt.portfolio.trades.Trades` to use across `Portfolio`.
@@ -4239,6 +4239,17 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         See `vectorbt.portfolio.logs.Logs`."""
         return Logs(self.wrapper, self.log_records, **kwargs).regroup(group_by)
 
+    def _trades_from_orders(self, trades_cls: tp.Type[TradesT], **kwargs) -> TradesT:
+        """Build trades from orders, valuing open trades in the same way as `Portfolio.total_profit`."""
+        fill_close = self.fillna_close and kwargs.get("close") is None
+        if fill_close:
+            kwargs["close"] = self.get_filled_close()
+        trades = trades_cls.from_orders(self.orders, engine=self.engine, **kwargs)
+        if fill_close and trades.close is not None:
+            # Metrics such as the barwise profit factor have their own rule for missing prices
+            trades = trades.replace(close=self.close)
+        return trades
+
     @cached_property
     def entry_trades(self) -> EntryTrades:
         """`Portfolio.get_entry_trades` with default arguments."""
@@ -4248,8 +4259,10 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
     def get_entry_trades(self, group_by: tp.GroupByLike = None, **kwargs) -> EntryTrades:
         """Get entry trade records.
 
-        See `vectorbt.portfolio.trades.EntryTrades`."""
-        return EntryTrades.from_orders(self.orders, engine=self.engine, **kwargs).regroup(group_by)
+        See `vectorbt.portfolio.trades.EntryTrades`.
+
+        Open trades are valued at the last close, which is filled if `Portfolio.fillna_close` is True."""
+        return self._trades_from_orders(EntryTrades, **kwargs).regroup(group_by)
 
     @cached_property
     def exit_trades(self) -> ExitTrades:
@@ -4260,8 +4273,10 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
     def get_exit_trades(self, group_by: tp.GroupByLike = None, **kwargs) -> ExitTrades:
         """Get exit trade records.
 
-        See `vectorbt.portfolio.trades.ExitTrades`."""
-        return ExitTrades.from_orders(self.orders, engine=self.engine, **kwargs).regroup(group_by)
+        See `vectorbt.portfolio.trades.ExitTrades`.
+
+        Open trades are valued at the last close, which is filled if `Portfolio.fillna_close` is True."""
+        return self._trades_from_orders(ExitTrades, **kwargs).regroup(group_by)
 
     @cached_property
     def trades(self) -> Trades:

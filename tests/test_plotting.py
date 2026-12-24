@@ -632,6 +632,7 @@ class TestTradesPlotPnl:
             pd.Series([1.0, np.nan]),
             pd.Series([1.0, 0.0]),
             ffill_val_price=False,
+            fillna_close=False,
         )
 
         # Exercise both the direct records API and its Portfolio convenience delegate.
@@ -646,7 +647,7 @@ class TestTradesPlotPnl:
         # One unknown open trade must not alter the scaling of finite closed trades.
         close = pd.Series([1.0, 2.0, 1.0, 3.0, 1.0, np.nan])
         size = pd.Series([1.0, -1.0, 1.0, -1.0, 1.0, 0.0])
-        pf = Portfolio.from_orders(close, size, ffill_val_price=False)
+        pf = Portfolio.from_orders(close, size, ffill_val_price=False, fillna_close=False)
 
         # Require identical marker behavior from the direct and delegated plotting paths.
         for fig in (pf.get_trades().plot_pnl(), pf.plot_trade_pnl()):
