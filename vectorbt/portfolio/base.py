@@ -4561,7 +4561,27 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         When `group_by` is False and `in_sim_order` is True, returns value generated in
         simulation order (see [row-major order](https://en.wikipedia.org/wiki/Row-_and_column-major_order).
         This value cannot be used for generating returns as-is. Useful to analyze how value
-        evolved throughout simulation."""
+        evolved throughout simulation.
+
+        With one price observation per day, use the value series as the equity curve
+        and its first difference as daily P&L in currency units. For example:
+
+        ```pycon
+        >>> import pandas as pd
+        >>> import vectorbt as vbt
+        >>> close = pd.Series([10., 11., 9.], index=pd.date_range("2026-01-01", periods=3))
+        >>> pf = vbt.Portfolio.from_holding(close, init_cash=100.)
+        >>> equity = pf.value()
+        >>> equity.tolist()
+        [100.0, 110.0, 90.0]
+        >>> equity.diff().dropna().tolist()
+        [10.0, -20.0]
+        ```
+
+        The first difference is missing because there is no prior value in the series.
+        To include the first period's P&L, subtract starting cash from the first value.
+        Use `Portfolio.returns` for per-period fractional returns rather than currency P&L.
+        """
         engine = engine if engine is not None else self.engine
         cash = to_2d_array(self.cash(group_by=group_by, in_sim_order=in_sim_order))
         asset_value = to_2d_array(self.asset_value(group_by=group_by))
