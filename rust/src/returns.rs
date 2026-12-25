@@ -562,6 +562,26 @@ fn is_constant_shifted(values: &[f64], shift: f64) -> bool {
     true
 }
 
+/// Whether all non-NaN values of `values - others` are equal.
+fn is_constant_pair_diff<'a>(
+    values: impl IntoIterator<Item = &'a f64>,
+    others: impl IntoIterator<Item = &'a f64>,
+) -> bool {
+    let mut first = f64::NAN;
+    for (&value, &other) in values.into_iter().zip(others) {
+        let diff = value - other;
+        if diff.is_nan() {
+            continue;
+        }
+        if first.is_nan() {
+            first = diff;
+        } else if diff != first {
+            return false;
+        }
+    }
+    true
+}
+
 pub(crate) fn sharpe_ratio_1d(returns: &[f64], ann_factor: f64, risk_free: f64, ddof: usize) -> f64 {
     if returns.len() < 2 {
         return f64::NAN;
@@ -663,7 +683,7 @@ pub(crate) fn information_ratio_1d(returns: &[f64], benchmark_rets: &[f64], ddof
     }
     let mean = nanmean_pair_diff(returns, benchmark_rets);
     let std = nanstd_pair_diff(returns, benchmark_rets, ddof);
-    if std == 0.0 {
+    if std == 0.0 || (!std.is_nan() && is_constant_pair_diff(returns, benchmark_rets)) {
         return zero_std_ratio(mean);
     }
     mean / std
@@ -702,7 +722,13 @@ pub(crate) fn information_ratio_2d(
             if nrows >= 2 && counts[col] > ddof {
                 let mean = sums[col] / counts[col] as f64;
                 let std = (sq[col] / (counts[col] - ddof) as f64).sqrt();
-                out[col] = if std == 0.0 { zero_std_ratio(mean) } else { mean / std };
+                // Stops at the first differing value, so it is cheap on non-constant columns
+                let is_constant = || is_constant_pair_diff(returns.column(col), benchmark_rets.column(col));
+                out[col] = if std == 0.0 || (!std.is_nan() && is_constant()) {
+                    zero_std_ratio(mean)
+                } else {
+                    mean / std
+                };
             }
         }
         return out;

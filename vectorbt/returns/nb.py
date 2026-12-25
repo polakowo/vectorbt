@@ -626,14 +626,16 @@ def information_ratio_1d_nb(returns: tp.Array1d, benchmark_rets: tp.Array1d, ddo
     """Information ratio of a strategy.
 
     Returns NaN if the mean and the standard deviation of the active return are both zero,
-    and signed infinity if only the standard deviation is zero."""
+    and signed infinity if only the standard deviation is zero. Constant active returns are
+    treated as having zero standard deviation, even if rounding in the mean leaves a tiny
+    non-zero value."""
     if returns.shape[0] < 2:
         return np.nan
 
     active_return = returns - benchmark_rets
     mean = np.nanmean(active_return)
     std = generic_nb.nanstd_1d_nb(active_return, ddof)
-    if std == 0.0:
+    if std == 0.0 or (not np.isnan(std) and _is_constant_1d_nb(active_return)):
         if mean == 0.0:
             return np.nan
         return np.inf * np.sign(mean)
