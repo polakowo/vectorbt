@@ -1507,6 +1507,117 @@ class TestAlpacaData:
         np.testing.assert_array_equal(close.values, [[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]])
 
 
+class TestSoSoValueData:
+    @staticmethod
+    def bar(day, **kwargs):
+        return dict(
+            trade_date=f"2026-01-0{day}",
+            open="10.25",
+            high="12",
+            low="9",
+            close="11.50",
+            volume="200.125",
+            **kwargs,
+        )
+
+    @staticmethod
+    def mock_pages(monkeypatch, *pages):
+        from unittest.mock import Mock
+
+        monkeypatch.setenv("SOSO_API_KEY", "fixture-key")
+        responses = [Mock(status_code=200, json=Mock(return_value=page)) for page in pages]
+        get = Mock(side_effect=responses)
+        monkeypatch.setattr("requests.get", get)
+        return get
+
+    def test_download_and_update(self, monkeypatch):
+        get = self.mock_pages(
+            monkeypatch,
+            dict(code=0, data=dict(candles=[self.bar(2)]), pagination=dict(next_cursor="2026-01-05")),
+            dict(code=0, data=dict(candles=[self.bar(6, provisional=True), self.bar(5)])),
+            dict(code=0, data=dict(candles=[self.bar(5), self.bar(6)])),
+        )
+        data = vbt.SoSoValueData.download("AAPL.US", start="2026-01-01", end="2026-01-06")
+        expected = pd.DataFrame(
+            [[10.25, 12.0, 9.0, 11.5, 200.125]] * 2,
+            index=pd.DatetimeIndex(["2026-01-02", "2026-01-05"], tz="UTC", name="Date"),
+            columns=["Open", "High", "Low", "Close", "Volume"],
+        )
+        pd.testing.assert_frame_equal(data.get(), expected, check_index_type=False)
+        assert b"fixture-key" not in data.dumps()
+        assert data.update().get().index.day.tolist() == [2, 5, 6]
+        assert [call.kwargs["params"]["from"] for call in get.call_args_list] == [
+            "2026-01-01",
+            "2026-01-05",
+            "2026-01-05",
+        ]
+        for call in get.call_args_list:
+            assert call.args[0] == "https://openapi.sosovalue.com/openapi/v3/instruments/AAPL.US/candles"
+            assert call.kwargs["headers"] == {"x-soso-api-key": "fixture-key"}
+            assert call.kwargs["allow_redirects"] is False
+            assert call.kwargs["params"]["to"] == "2026-01-06"
+            assert call.kwargs["params"]["adjust"] == "unadjusted"
+            assert call.kwargs["params"]["price_type"] == "official_close"
+
+    def test_perpetual_weekend(self, monkeypatch):
+        get = self.mock_pages(monkeypatch, dict(code=0, data=dict(candles=[self.bar(3), self.bar(4)])))
+        data = vbt.SoSoValueData.download("BTC-USDT-PERP.BINANCE", start="2026-01-03", end="2026-01-04")
+        assert data.get().index.day.tolist() == [3, 4]
+        assert get.call_args.args[0].endswith("/BTC-USDT-PERP.BINANCE/candles")
+        assert get.call_args.kwargs["params"]["price_type"] == "trade"
+        assert "adjust" not in get.call_args.kwargs["params"]
+
+    def test_invalid_symbol(self, monkeypatch):
+        get = self.mock_pages(monkeypatch)
+        with pytest.raises(ValueError, match="full symbol"):
+            vbt.SoSoValueData.download("BTC/USDT", start="2026-01-03")
+        get.assert_not_called()
+
+    def test_multiple_symbols(self, monkeypatch):
+        page = dict(code="0", data=dict(candles=[self.bar(5)]))
+        self.mock_pages(monkeypatch, page, dict(page, warnings=["gap"]))
+        with pytest.warns(UserWarning, match="coverage"):
+            data = vbt.SoSoValueData.download(["AAPL.US", "MSFT.US"], start="2026-01-05", end="2026-01-05")
+        assert data.get("Close").columns.tolist() == ["AAPL.US", "MSFT.US"]
+        assert data.get("Close").iloc[0].tolist() == [11.5, 11.5]
+
+    def test_empty_then_finalized(self, monkeypatch):
+        self.mock_pages(
+            monkeypatch,
+            dict(code=0, data=dict(candles=[self.bar(5, provisional=True)])),
+            dict(code=0, data=dict(candles=[self.bar(5)])),
+        )
+        data = vbt.SoSoValueData.download("MSFT.US", start="2026-01-05")
+        assert data.get().empty
+        assert data.update().get("Close").tolist() == [11.5]
+
+    def test_missing_key(self, monkeypatch):
+        monkeypatch.delenv("SOSO_API_KEY", raising=False)
+        with pytest.raises(ValueError, match="SOSO_API_KEY"):
+            vbt.SoSoValueData.download("AAPL.US", start="2026-01-01")
+
+    @pytest.mark.parametrize(
+        "payload, message",
+        [
+            (dict(code=400003), "request failed"),
+            (dict(code=0, data=dict(candles=[]), pagination=dict(next_cursor="2026-01-01")), "did not advance"),
+            (dict(code=0, data=dict(candles=[]), pagination=dict(has_more=True)), "Missing"),
+        ],
+    )
+    def test_errors(self, monkeypatch, payload, message):
+        self.mock_pages(monkeypatch, payload)
+        with pytest.raises(ValueError, match=message):
+            vbt.SoSoValueData.download("AAPL.US", start="2026-01-01")
+
+    @pytest.mark.parametrize("field, value", [("volume", False), ("low", "nan"), ("close", "15")])
+    def test_bad_bar(self, monkeypatch, field, value):
+        bar = self.bar(5)
+        bar[field] = value
+        self.mock_pages(monkeypatch, dict(code=0, data=dict(candles=[bar])))
+        with pytest.raises(ValueError, match="OHLCV"):
+            vbt.SoSoValueData.download("AAPL.US", start="2026-01-01")
+
+
 # ############# updater.py ############# #
 
 
