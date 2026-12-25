@@ -604,8 +604,10 @@ class TestAccessors:
         pd.testing.assert_frame_equal(
             df.vbt.rolling_apply(test_window, i_col_nanmean_nb), df.rolling(test_window).apply(nanmean_nb, raw=True)
         )
+        # No window has three complete rows. Only the window ending at the fourth row has two.
+        assert df.vbt.rolling_apply(3, i_nanmean_nb, on_matrix=True).isna().all().all()
         pd.testing.assert_frame_equal(
-            df.vbt.rolling_apply(3, i_nanmean_nb, on_matrix=True),
+            df.vbt.rolling_apply(3, i_nanmean_nb, minp=2, on_matrix=True),
             pd.DataFrame(
                 np.array(
                     [
@@ -620,6 +622,27 @@ class TestAccessors:
                 columns=df.columns,
             ),
         )
+
+    def test_matrix_apply_single_column_minp(self):
+        series = pd.Series([np.nan, 1.0, np.nan, 3.0, 4.0, 5.0])
+        pd.testing.assert_series_equal(
+            series.vbt.rolling_apply(2, i_nanmean_nb, on_matrix=True),
+            series.rolling(2).mean(),
+        )
+        pd.testing.assert_series_equal(
+            series.vbt.expanding_apply(i_nanmean_nb, minp=2, on_matrix=True),
+            series.expanding(min_periods=2).mean(),
+        )
+
+    def test_rolling_matrix_apply_counts_complete_rows(self):
+        frame = pd.DataFrame({"a": [1.0, np.nan, 5.0, 9.0, 11.0], "b": [3.0, np.nan, 7.0, np.nan, 13.0]})
+        # Two missing cells in one row cost only one period. The callback still sees the entire window.
+        expected = [np.nan, np.nan, 4.0, np.nan, 9.0]
+        pd.testing.assert_frame_equal(
+            frame.vbt.rolling_apply(3, i_nanmean_nb, minp=2, on_matrix=True),
+            pd.DataFrame({"a": expected, "b": expected}),
+        )
+        assert frame.vbt.rolling_apply(3, i_nanmean_nb, on_matrix=True).isna().all().all()
 
     @pytest.mark.parametrize("test_minp", [1, 3])
     def test_expanding_apply(self, test_minp):
