@@ -305,6 +305,124 @@ class YFData(Data):
         return self.download_symbol(symbol, **kwargs)
 
 
+class SoSoValueData(Data):
+    """Finalized daily OHLCV for US equities and crypto perpetual futures from the
+    [SoSoValue candles endpoint](https://sosovalue.com/developer/docs/reference/v3-candles).
+
+    Set `SOSO_API_KEY` in the environment before downloading. The key is read at request
+    time so it isn't stored in `Data.download_kwargs` or serialized with the data.
+
+    Example:
+        ```python
+        data = vbt.SoSoValueData.download(["AAPL.US", "MSFT.US"], start="2026-01-02")
+        close = data.get("Close")
+        ```
+    """
+
+    @classmethod
+    def download_symbol(
+        cls,
+        symbol: str,
+        start: tp.DatetimeLike,
+        end: tp.Optional[tp.DatetimeLike] = None,
+        timeout: float = 15,
+    ) -> tp.Frame:
+        """Download unadjusted bars between inclusive session dates.
+
+        Pass a full symbol such as `AAPL.US` or `BTC-USDT-PERP.BINANCE`.
+        Equities use official closes and perpetual futures use trade prices.
+        Dates are UTC calendar labels, not exchange opening times.
+        Omit `end` to fetch through today.
+        The available history depends on the account's plan.
+        """
+        import os
+        import re
+        from datetime import date
+
+        import requests
+
+        if not isinstance(symbol, str) or not re.fullmatch(
+            r"[A-Z][A-Z0-9]*(?:[.-][A-Z])?\.US|[A-Z0-9]+-[A-Z0-9]+-PERP\.[A-Z0-9]+", symbol
+        ):
+            raise ValueError("Expected a full symbol such as AAPL.US or BTC-USDT-PERP.BINANCE")
+        key = os.getenv("SOSO_API_KEY", "").strip()
+        if not key or not key.isascii() or not key.isprintable():
+            raise ValueError("Set SOSO_API_KEY to download SoSoValue data")
+
+        utc = get_utc_tz()
+        first = to_tzaware_datetime(start, naive_tz=utc, tz=utc).date()
+        if end is None:
+            last = pd.Timestamp.now(tz=utc).date()
+        else:
+            last = to_tzaware_datetime(end, naive_tz=utc, tz=utc).date()
+        if first > last:
+            raise ValueError("start must not be after end")
+
+        url = f"https://openapi.sosovalue.com/openapi/v3/instruments/{symbol}/candles"
+        params = dict(interval="1d", order="asc", limit=2000, to=last.isoformat())
+        if "-PERP." in symbol:
+            params.update(price_type="trade")
+        else:
+            params.update(price_type="official_close", adjust="unadjusted")
+        fields = ("open", "high", "low", "close", "volume")
+        rows = {}
+        while first <= last:
+            response = requests.get(
+                url,
+                params={**params, "from": first.isoformat()},
+                headers={"x-soso-api-key": key},
+                timeout=timeout,
+                allow_redirects=False,
+            )
+            response.raise_for_status()
+            if response.status_code != 200:
+                raise ValueError(f"Unexpected SoSoValue HTTP status {response.status_code}")
+            payload = response.json()
+            if str(payload.get("code")) != "0":
+                raise ValueError("SoSoValue request failed. Check credentials, quota and date range.")
+            if payload.get("warnings"):
+                warnings.warn("SoSoValue returned warnings. Check the requested range and data coverage.", stacklevel=2)
+            for bar in payload["data"]["candles"]:
+                if bar.get("provisional", False):
+                    continue
+                session = date.fromisoformat(bar["trade_date"])
+                if not first <= session <= last:
+                    continue
+                if session in rows:
+                    raise ValueError(f"Duplicate SoSoValue session {session}")
+                if any(isinstance(bar[field], bool) for field in fields):
+                    raise ValueError(f"Invalid SoSoValue OHLCV on {session}")
+                values = [float(bar[field]) for field in fields]
+                op, high, low, close, volume = values
+                valid_prices = 0 < low <= min(op, close) <= max(op, close) <= high
+                if not np.isfinite(values).all() or volume < 0 or not valid_prices:
+                    raise ValueError(f"Invalid SoSoValue OHLCV on {session}")
+                rows[session] = values
+
+            pagination = payload.get("pagination") or {}
+            cursor = pagination.get("next_cursor")
+            if not cursor:
+                if pagination.get("has_more"):
+                    raise ValueError("Missing SoSoValue date cursor")
+                break
+            next_date = date.fromisoformat(cursor)
+            if next_date <= first:
+                raise ValueError("SoSoValue date cursor did not advance")
+            first = next_date
+
+        index = pd.DatetimeIndex(list(rows), tz=utc, name="Date")
+        columns = [field.capitalize() for field in fields]
+        return pd.DataFrame(list(rows.values()), index=index, columns=columns, dtype=float).sort_index()
+
+    def update_symbol(self, symbol: str, **kwargs) -> tp.Frame:
+        """Refresh the last session and append new finalized bars."""
+        download_kwargs = self.select_symbol_kwargs(symbol, self.download_kwargs)
+        index = self.data[symbol].index
+        if len(index) > 0:
+            download_kwargs["start"] = index[-1]
+        return self.download_symbol(symbol, **merge_dicts(download_kwargs, kwargs))
+
+
 BinanceDataT = tp.TypeVar("BinanceDataT", bound="BinanceData")
 
 

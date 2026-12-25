@@ -522,6 +522,16 @@ timestamp      Open    High    Low    Close    Volume
 [CCXTData](../api/data/custom.md#vectorbt.data.custom.CCXTData), and
 [AlpacaData](../api/data/custom.md#vectorbt.data.custom.AlpacaData) have their own
 client dependencies and credential requirements. Keep credentials outside notebooks.
+
+[SoSoValueData](../api/data/custom.md#vectorbt.data.custom.SoSoValueData) downloads
+finalized daily bars for US equities and crypto perpetual futures.
+Set `SOSO_API_KEY` in your environment.
+For example, `vbt.SoSoValueData.download("AAPL.US", start="2026-01-02", end="2026-01-09")`
+includes both dates if available. The index labels sessions at midnight UTC.
+US equities use unadjusted official closes, so account for splits before computing
+returns. Perpetuals such as `BTC-USDT-PERP.BINANCE` use trade prices and include
+weekends. Account history limits apply.
+
 For downloaded data, `data.update()` returns an updated data object; assign its
 result to retain changes. A plain local `Data` snapshot has no provider implementation
 to call when updating.
