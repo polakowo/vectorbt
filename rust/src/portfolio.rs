@@ -1317,7 +1317,10 @@ fn execute_order(
     let mut percent = f64::NAN;
     if order_size_type == SIZE_TYPE_PERCENT {
         percent = order_size.abs();
-        order_size = order_size.signum() * f64::INFINITY;
+        if order_size != 0.0 {
+            // As in the Numba engine, a size of zero stays zero
+            order_size = order_size.signum() * f64::INFINITY;
+        }
     }
 
     let (new_exec_state, order_result) = if order_size > 0.0 {

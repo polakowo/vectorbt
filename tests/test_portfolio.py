@@ -2456,6 +2456,21 @@ class TestFromOrders:
             ),
         )
 
+    @pytest.mark.parametrize("direction", ["longonly", "shortonly", "both"])
+    def test_percent_zero_size(self, direction, test_engine):
+        pf = vbt.Portfolio.from_orders(
+            pd.Series([1.0, 2.0, 3.0]),
+            size=[0.5, 0.0, -0.0],
+            size_type="percent",
+            direction=direction,
+            init_cash=100.0,
+            raise_reject=True,
+            engine=test_engine,
+        )
+        assert pf.orders.count() == 1
+        cash = 150.0 if direction == "shortonly" else 50.0
+        np.testing.assert_allclose(pf.cash().values, [cash, cash, cash])
+
     def test_percent(self):
         record_arrays_close(
             from_orders_both(size=[[0.5, -0.5]], size_type="percent").order_records,
