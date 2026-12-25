@@ -1448,6 +1448,17 @@ class TestAccessors:
         with pytest.raises(Exception):
             df.vbt.range_split(n=10)
 
+    @pytest.mark.parametrize("set_lens", [((2,), (2, 1)), ((2, 1), (2,))])
+    def test_split_rejects_inconsistent_set_counts(self, set_lens):
+        with pytest.raises(ValueError, match="same number of sets"):
+            df["a"].vbt.rolling_split(window_len=4, set_lens=set_lens)
+
+    def test_split_allows_different_set_lengths(self):
+        (_, train_indexes), (_, test_indexes) = df["a"].vbt.rolling_split(window_len=4, set_lens=((2,), (3,)))
+        for i, train_len in enumerate((2, 3)):
+            assert train_indexes[i].equals(df.index[i : i + train_len])
+            assert test_indexes[i].equals(df.index[i + train_len : i + 4])
+
     def test_rolling_split(self):
         (df1, indexes1), (df2, indexes2), (df3, indexes3) = df["a"].vbt.rolling_split(
             window_len=4, set_lens=(1, 1), left_to_right=False
