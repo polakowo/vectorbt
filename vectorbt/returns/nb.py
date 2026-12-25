@@ -439,7 +439,9 @@ def omega_ratio_1d_nb(
     risk_free: float = 0.0,
     required_return: float = 0.0,
 ) -> float:
-    """Omega ratio of a strategy.."""
+    """Omega ratio of a strategy.
+
+    `required_return` is an annual rate."""
     if ann_factor == 1:
         return_threshold = required_return
     elif ann_factor <= -1:
@@ -549,7 +551,9 @@ def rolling_sharpe_ratio_nb(
 
 @njit(cache=True)
 def downside_risk_1d_nb(returns: tp.Array1d, ann_factor: float, required_return: float = 0.0) -> float:
-    """Downside deviation below a threshold."""
+    """Downside deviation below a threshold.
+
+    `required_return` is a rate per period, not annualized."""
     adj_returns = returns - required_return
     adj_returns[adj_returns > 0] = 0
     return np.sqrt(np.nanmean(adj_returns**2)) * np.sqrt(ann_factor)
@@ -582,7 +586,9 @@ def rolling_downside_risk_nb(
 
 @njit(cache=True)
 def sortino_ratio_1d_nb(returns: tp.Array1d, ann_factor: float, required_return: float = 0.0) -> float:
-    """Sortino ratio of a strategy."""
+    """Sortino ratio of a strategy.
+
+    `required_return` is a rate per period, not annualized."""
     if returns.shape[0] < 2:
         return np.nan
 

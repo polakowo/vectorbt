@@ -65,7 +65,7 @@ defaults for arguments used throughout the accessor, such as
 * `ddof`: Delta Degrees of Freedom.
 * `risk_free`: Constant risk-free return per observation, rather than an annualized rate.
 * `levy_alpha`: Scaling relation (Levy stability exponent).
-* `required_return`: Minimum acceptance return of the investor.
+* `required_return`: Minimum acceptance return of the investor as an annual rate, rather than per observation.
 * `cutoff`: Decimal representing the percentage cutoff for the bottom percentile of returns.
 
 ## Stats
@@ -320,6 +320,13 @@ class ReturnsAccessor(GenericAccessor):
         returns_defaults_cfg = settings["returns"]["defaults"]
 
         return merge_dicts(returns_defaults_cfg, self._defaults)
+
+    def _annual_to_period_rate(self, rate: float) -> float:
+        """Convert an annual rate to a rate per period, as `vectorbt.returns.nb.omega_ratio_1d_nb` does."""
+        ann_factor = self.ann_factor
+        if ann_factor == 1:
+            return rate
+        return (1 + rate) ** (1.0 / ann_factor) - 1
 
     def resample_total_return(
         self,
@@ -698,7 +705,9 @@ class ReturnsAccessor(GenericAccessor):
         engine: tp.Optional[str] = None,
         wrap_kwargs: tp.KwargsLike = None,
     ) -> tp.MaybeSeries:
-        """See `vectorbt.returns.dispatch.omega_ratio`."""
+        """See `vectorbt.returns.dispatch.omega_ratio`.
+
+        `required_return` is an annual rate, converted to a rate per period using `ann_factor`."""
         engine = engine if engine is not None else self.engine
         if risk_free is None:
             risk_free = self.defaults["risk_free"]
@@ -830,10 +839,14 @@ class ReturnsAccessor(GenericAccessor):
         engine: tp.Optional[str] = None,
         wrap_kwargs: tp.KwargsLike = None,
     ) -> tp.MaybeSeries:
-        """See `vectorbt.returns.dispatch.downside_risk`."""
+        """See `vectorbt.returns.dispatch.downside_risk`.
+
+        `required_return` is an annual rate, converted to a rate per period using `ann_factor`,
+        as in `ReturnsAccessor.omega_ratio`."""
         engine = engine if engine is not None else self.engine
         if required_return is None:
             required_return = self.defaults["required_return"]
+        required_return = self._annual_to_period_rate(required_return)
         result = dispatch.downside_risk(self.to_2d_array(), self.ann_factor, required_return, engine=engine)
         wrap_kwargs = merge_dicts(dict(name_or_index="downside_risk"), wrap_kwargs)
         return self.wrapper.wrap_reduced(result, group_by=False, **wrap_kwargs)
@@ -854,6 +867,7 @@ class ReturnsAccessor(GenericAccessor):
             minp = self.defaults["minp"]
         if required_return is None:
             required_return = self.defaults["required_return"]
+        required_return = self._annual_to_period_rate(required_return)
         result = dispatch.rolling_downside_risk(
             self.to_2d_array(), window, minp, self.ann_factor, required_return, engine=engine
         )
@@ -866,10 +880,14 @@ class ReturnsAccessor(GenericAccessor):
         engine: tp.Optional[str] = None,
         wrap_kwargs: tp.KwargsLike = None,
     ) -> tp.MaybeSeries:
-        """See `vectorbt.returns.dispatch.sortino_ratio`."""
+        """See `vectorbt.returns.dispatch.sortino_ratio`.
+
+        `required_return` is an annual rate, converted to a rate per period using `ann_factor`,
+        as in `ReturnsAccessor.omega_ratio`."""
         engine = engine if engine is not None else self.engine
         if required_return is None:
             required_return = self.defaults["required_return"]
+        required_return = self._annual_to_period_rate(required_return)
         result = dispatch.sortino_ratio(self.to_2d_array(), self.ann_factor, required_return, engine=engine)
         wrap_kwargs = merge_dicts(dict(name_or_index="sortino_ratio"), wrap_kwargs)
         return self.wrapper.wrap_reduced(result, group_by=False, **wrap_kwargs)
@@ -890,6 +908,7 @@ class ReturnsAccessor(GenericAccessor):
             minp = self.defaults["minp"]
         if required_return is None:
             required_return = self.defaults["required_return"]
+        required_return = self._annual_to_period_rate(required_return)
         result = dispatch.rolling_sortino_ratio(
             self.to_2d_array(), window, minp, self.ann_factor, required_return, engine=engine
         )

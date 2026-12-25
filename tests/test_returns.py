@@ -921,17 +921,17 @@ class TestAccessors:
         assert isclose(rets["a"].vbt.returns.downside_risk(required_return=0.1), 0.0)
         pd.testing.assert_series_equal(
             rets.vbt.returns.downside_risk(required_return=0.1),
-            pd.Series([0.0, 8.329186468210578, 7.069987427302981], index=rets.columns, name="downside_risk"),
+            pd.Series([0.0, 6.5088942328197215, 5.743789611078617], index=rets.columns, name="downside_risk"),
         )
         pd.testing.assert_frame_equal(
             rets.vbt.returns.rolling_downside_risk(),
             pd.DataFrame(
                 [
                     [np.nan, np.nan, np.nan],
-                    [0.0, 5.7314919523628385, 0.0],
-                    [0.0, 6.227459353540574, 0.0],
-                    [0.0, 6.978571699349585, 4.779779942245908],
-                    [0.0, 8.329186468210578, 7.069987427302981],
+                    [0.0, 3.8259840491251556, 0.0],
+                    [0.0, 4.330031186423299, 0.0],
+                    [0.0, 5.102857663999535, 3.6796344413686723],
+                    [0.0, 6.5088942328197215, 5.743789611078617],
                 ],
                 index=rets.index,
                 columns=rets.columns,
@@ -942,22 +942,46 @@ class TestAccessors:
         assert isclose(rets["a"].vbt.returns.sortino_ratio(required_return=0.1), np.inf)
         pd.testing.assert_series_equal(
             rets.vbt.returns.sortino_ratio(required_return=0.1),
-            pd.Series([np.inf, -18.441677017667562, 3.4417788692752858], index=rets.columns, name="sortino_ratio"),
+            pd.Series([np.inf, -18.006052195544644, 10.57455353020193], index=rets.columns, name="sortino_ratio"),
         )
         pd.testing.assert_frame_equal(
             rets.vbt.returns.rolling_sortino_ratio(),
             pd.DataFrame(
                 [
                     [np.nan, np.nan, np.nan],
-                    [np.inf, -19.1049731745428, np.inf],
-                    [np.inf, -19.04869919906529, np.inf],
-                    [np.inf, -18.887182253617894, 22.06052281036573],
-                    [np.inf, -18.441677017667562, 3.4417788692752858],
+                    [np.inf, -19.104973174542803, np.inf],
+                    [np.inf, -18.988390402952398, np.inf],
+                    [np.inf, -18.695578921075903, 38.54978642033735],
+                    [np.inf, -18.006052195544644, 10.57455353020193],
                 ],
                 index=rets.index,
                 columns=rets.columns,
             ),
         )
+
+    def test_annual_required_return(self, test_engine):
+        # required_return used to be an annual rate in omega_ratio but a rate per period in
+        # downside_risk and sortino_ratio, so one value in stats() gave two different hurdles
+        x = np.tile([-0.015, 0.02], 182)
+        acc = pd.Series(x, index=pd.date_range("2021-01-01", periods=len(x))).vbt.returns(
+            freq="D", year_freq="365 days", engine=test_engine
+        )
+        diff = x - (1.08 ** (1 / 365) - 1)
+        omega_ratio = diff[diff > 0].sum() / -diff[diff < 0].sum()
+        downside_risk = np.sqrt(np.mean(np.minimum(diff, 0) ** 2) * 365)
+        sortino_ratio = diff.mean() * 365 / downside_risk
+        assert acc.downside_risk(required_return=0.08) == pytest.approx(downside_risk)
+        assert acc.sortino_ratio(required_return=0.08) == pytest.approx(sortino_ratio)
+        kwargs = dict(window=len(x), required_return=0.08)
+        assert acc.rolling_downside_risk(**kwargs).iloc[-1] == pytest.approx(downside_risk)
+        assert acc.rolling_sortino_ratio(**kwargs).iloc[-1] == pytest.approx(sortino_ratio)
+        stats = acc.stats(metrics=["omega_ratio", "sortino_ratio"], settings=dict(required_return=0.08, risk_free=0.0))
+        np.testing.assert_allclose(stats.to_numpy(dtype=float), [omega_ratio, sortino_ratio])
+
+        # With one period per year both rates are equal, so returns on the hurdle have no downside
+        yearly_acc = pd.Series([0.1, 0.1, 0.1]).vbt.returns(freq="365 days", year_freq="365 days", engine=test_engine)
+        assert yearly_acc.downside_risk(required_return=0.1) == 0.0
+        assert np.isnan(yearly_acc.sortino_ratio(required_return=0.1))
 
     def test_information_ratio(self):
         assert isclose(rets["a"].vbt.returns.information_ratio(benchmark_rets["a"]), -0.5575108215121097)
