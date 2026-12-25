@@ -1685,6 +1685,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         """Split using a splitter.
 
         Returns a tuple of tuples, each corresponding to a set and composed of a dataframe and split indexes.
+        Each split must yield the same number of sets, but their lengths can differ.
 
         A splitter can be any class instance that has `split` method, ideally subclassing
         `sklearn.model_selection.BaseCrossValidator` or `vectorbt.generic.splitters.BaseSplitter`.
@@ -1737,7 +1738,10 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         set_ranges = list(splitter.split(total_range_sr, **kwargs))
         if len(set_ranges) == 0:
             raise ValueError("No splits were generated")
-        idxs_by_split_and_set = list(zip(*set_ranges))
+        try:
+            idxs_by_split_and_set = list(zip(*set_ranges, strict=True))
+        except ValueError as exc:
+            raise ValueError("Each split must yield the same number of sets") from exc
 
         results = []
         if keys is not None:
