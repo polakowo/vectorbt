@@ -406,6 +406,8 @@ pub(crate) fn local_extrema_apply(
                         prev_i = i;
                         direction = 1;
                     }
+                } else if close[[prev_i, col]].is_nan() {
+                    prev_i = i;
                 } else if close[[i, col]] >= close[[prev_i, col]] * (1.0 + _pos_th) {
                     out[[prev_i, col]] = -1;
                     prev_i = i;
@@ -454,6 +456,8 @@ pub(crate) fn local_extrema_apply(
                     prev_i = i;
                     direction = 1;
                 }
+            } else if close[[prev_i, col]].is_nan() {
+                prev_i = i;
             } else {
                 if close[[i, col]] >= close[[prev_i, col]] * (1.0 + _pos_th) {
                     out[[prev_i, col]] = -1;

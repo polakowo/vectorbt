@@ -1818,6 +1818,15 @@ class TestLabelsRustParity:
                     equal_nan=True,
                 )
 
+    @pytest.mark.parametrize("full_th", [False, True])
+    def test_local_extrema_leading_nan(self, full_th):
+        close = np.array([[np.nan, 10], [np.nan, 12], [10, 9], [12, 13], [9, 8], [13, 12]])
+        th = np.full(close.shape, 0.1) if full_th else 0.1
+        np.testing.assert_array_equal(
+            labels_dispatch.local_extrema_apply(close, th, th, True, engine="rust"),
+            labels_nb.local_extrema_apply_nb(close, th, th, True),
+        )
+
     def test_dispatch_matches_numba(self):
         close_c = np.array(
             [
