@@ -917,6 +917,26 @@ class TestAccessors:
         assert dsr(df) == pytest.approx(dsr(df.dropna()), rel=1e-12)
         assert dsr(df) != pytest.approx(dsr(df.fillna(0.0)), rel=1e-3)
 
+    def test_deflated_sharpe_ratio_undefined_trial(self):
+        # A variant that never trades has a NaN Sharpe ratio, and a constant positive return
+        # an infinite one. Each still counts as a trial, but must not turn the variance of
+        # the trials, and so every DSR, into NaN
+        n = 300
+        for last in (0.0, 0.001):
+            np.random.seed(seed)
+            arr = np.random.standard_t(4, size=(n, 4)) * 0.01 + 0.001
+            arr[:, 3] = last
+            acc = pd.DataFrame(arr, index=pd.date_range("2020", periods=n)).vbt.returns(
+                freq="D", year_freq="365 days"
+            )
+            sharpe = acc.sharpe_ratio().values
+            assert not np.isfinite(sharpe[3])
+            dsr = acc.deflated_sharpe_ratio().values[:3]
+            assert np.all(np.isfinite(dsr))
+            np.testing.assert_allclose(
+                dsr,
+                acc.deflated_sharpe_ratio(var_sharpe=np.var(sharpe[:3], ddof=1), nb_trials=4).values[:3],
+            )
     def test_downside_risk(self):
         assert isclose(rets["a"].vbt.returns.downside_risk(required_return=0.1), 0.0)
         pd.testing.assert_series_equal(
