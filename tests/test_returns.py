@@ -1454,3 +1454,15 @@ class TestAccessors:
             valid_mask = rets["a"].notna() & benchmark_rets["a"].notna()
             expected = qs.stats.r_squared(rets["a"][valid_mask], benchmark=benchmark_rets["a"][valid_mask])
             assert isclose(rets["a"].vbt.returns(benchmark_rets=benchmark_rets["a"]).qs.r_squared(), expected)
+
+    @pytest.mark.parametrize("name", [None, "close", (10, 20)])
+    def test_qs_equal_names(self, name):
+        pytest.importorskip("quantstats")
+        index = pd.date_range("2020-01-01", periods=600)
+        returns = pd.Series(np.sin(np.arange(600)) / 100, index=index, name=name)
+        adapter = returns.vbt.returns(benchmark_rets=returns / 2).qs
+        ax = adapter.plot_yearly_returns(show=False).axes[0]
+        heights = [[bar.get_height() for bar in bars] for bars in ax.containers]
+        expected = [(1 + sr).groupby(index.year).prod() - 1 for sr in (returns / 2, returns)]
+        np.testing.assert_allclose(heights, expected)
+        assert adapter.plot_histogram(show=False) is not None
