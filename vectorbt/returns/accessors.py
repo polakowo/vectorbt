@@ -800,8 +800,9 @@ class ReturnsAccessor(GenericAccessor):
 
         Expresses the chance that the advertised strategy has a positive Sharpe ratio.
 
-        If `var_sharpe` is None, is calculated based on all columns.
-        If `nb_trials` is None, is set to the number of columns."""
+        If `var_sharpe` is None, is calculated based on all columns. Columns whose Sharpe ratio is
+        NaN or infinite, such as a variant that never trades, are left out of this variance.
+        If `nb_trials` is None, is set to the number of columns, including those."""
         if risk_free is None:
             risk_free = self.defaults["risk_free"]
         if ddof is None:
@@ -810,8 +811,10 @@ class ReturnsAccessor(GenericAccessor):
         if nb_trials is None:
             nb_trials = self.wrapper.shape_2d[1]
         if var_sharpe is None:
+            # An undefined Sharpe ratio would make the variance, and so every DSR, NaN.
             # One trial needs no variance, and a single column has none to estimate
-            var_sharpe = np.var(sharpe_ratio, ddof=ddof) if sharpe_ratio.shape[0] > 1 else np.nan
+            finite_sharpe = sharpe_ratio[np.isfinite(sharpe_ratio)]
+            var_sharpe = np.var(finite_sharpe, ddof=ddof) if finite_sharpe.shape[0] > 1 else np.nan
         returns = to_2d_array(self.obj)
         result = metrics.deflated_sharpe_ratio(
             est_sharpe=sharpe_ratio / np.sqrt(self.ann_factor),
