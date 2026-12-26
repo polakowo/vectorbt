@@ -1,7 +1,10 @@
+import pickle
 import warnings
 from copy import deepcopy
 from datetime import datetime, timedelta
+from multiprocessing.reduction import ForkingPickler
 
+import dill
 import numpy as np
 import pandas as pd
 import pytest
@@ -8576,6 +8579,19 @@ class TestPortfolio:
         assert vbt.Portfolio.loads(pf2.dumps()) == pf2
         pf2.save(tmp_path / "pf")
         assert vbt.Portfolio.load(tmp_path / "pf") == pf2
+
+    def test_pickle(self):
+        prev_caching = dict(vbt.settings.caching)
+        vbt.settings.caching.reset()
+        try:
+            pf_cached = pf.copy()
+            expected_stats = pf_cached.stats(column="a", group_by=False)
+            for serializer in (pickle, ForkingPickler, dill):
+                unpickled = serializer.loads(serializer.dumps(pf_cached))
+                assert unpickled == pf_cached
+                pd.testing.assert_series_equal(unpickled.stats(column="a", group_by=False), expected_stats)
+        finally:
+            vbt.settings.caching.update(prev_caching, force=True)
 
     def test_wrapper(self):
         pd.testing.assert_index_equal(pf.wrapper.index, price_na.index)

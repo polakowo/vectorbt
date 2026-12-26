@@ -11,6 +11,7 @@
 
 """
 
+import copyreg
 import inspect
 import pickle
 from collections import namedtuple
@@ -653,6 +654,20 @@ class Config(PickleableDict, Documented):
         reset_dct = copy_dict(dict(self), **reset_dct_copy_kwargs)
         self.__dict__["_reset_dct_"] = reset_dct
 
+    def __getstate__(self) -> tp.Tuple[dict, dict]:
+        """Return state for pickling."""
+        return dict(self), self.__dict__.copy()
+
+    def __setstate__(self, state: tp.Tuple[dict, dict]) -> None:
+        """Restore state from unpickling."""
+        dct, attrs = state
+        self.__dict__.update(attrs)
+        self.update(dct, nested=False, force=True)
+
+    def __reduce__(self) -> tp.Tuple:
+        """Reduce config without triggering dict item assignment before attributes are restored."""
+        return (copyreg.__newobj__, (self.__class__,), self.__getstate__())
+
     def dumps(self, **kwargs) -> bytes:
         """Pickle to bytes."""
         return dill.dumps(
@@ -802,6 +817,10 @@ class Configured(Pickleable, Documented):
 
         See `Configured.replace`."""
         return self.replace(copy_mode_=copy_mode, nested_=nested, cls_=cls)
+
+    def __reduce__(self) -> tp.Tuple:
+        """Reduce configured instance using `dumps` and `loads`."""
+        return (self.__class__.loads, (self.dumps(),))
 
     def dumps(self, **kwargs) -> bytes:
         """Pickle to bytes."""

@@ -6,6 +6,7 @@ from copy import copy, deepcopy
 from datetime import datetime as _datetime, timedelta as _timedelta, time as _time, timezone as _timezone
 from itertools import product, combinations
 
+import dill
 import numpy as np
 import pandas as pd
 import pytest
@@ -871,6 +872,27 @@ class TestConfig:
         assert cfg2 == deepcopy(cfg1)
         assert cfg2.__dict__ == cfg1.__dict__
 
+    def test_config_pickle(self):
+        cfg = config.Config(
+            dct=dict(a=0, dct=dict(b=[1, 2, 3], dct=config.Config(dict(c=4), readonly=True))),
+            copy_kwargs=dict(copy_mode="deep", nested=True),
+            reset_dct=dict(b=0),
+            reset_dct_copy_kwargs=dict(copy_mode="deep", nested=True),
+            frozen_keys=True,
+            readonly=True,
+            nested=True,
+            convert_dicts=True,
+            as_attrs=True,
+        )
+        for serializer in (pickle, dill):
+            new_cfg = serializer.loads(serializer.dumps(cfg))
+            assert new_cfg == cfg
+            assert new_cfg.__dict__ == cfg.__dict__
+            assert new_cfg.readonly_
+            assert new_cfg.frozen_keys_
+            assert new_cfg.as_attrs_
+            assert new_cfg.dct.readonly_
+
     def test_get_func_kwargs(self):
         def f(a, *args, b=2, **kwargs):
             pass
@@ -923,8 +945,40 @@ class TestConfig:
         assert new_h.my_attr == h.my_attr
         assert new_h.my_cfg == h.my_cfg
 
+    def test_configured_pickle(self):
+        h = _ConfiguredPickleTarget(1)
+        h.my_attr = 200
+        h.my_cfg["df"] = pd.DataFrame([1, 2, 3])
+        for serializer in (pickle, dill):
+            new_h = serializer.loads(serializer.dumps(h))
+            assert new_h == h
+            assert new_h.my_attr == h.my_attr
+            assert new_h.my_cfg == h.my_cfg
+
+
+class _ConfiguredPickleTarget(config.Configured):
+    @property
+    def writeable_attrs(self):
+        return {"my_attr", "my_cfg"}
+
+    def __init__(self, a, b=2, **kwargs):
+        super().__init__(a=a, b=b, **kwargs)
+        self.my_attr = 100
+        self.my_cfg = config.Config(dict(sr=pd.Series([1, 2, 3])))
+
 
 # ############# decorators.py ############# #
+
+
+class _CachedMethodPickleTarget:
+    def __init__(self, base):
+        self.base = base
+        self.calls = 0
+
+    @decorators.cached_method
+    def compute(self, x):
+        self.calls += 1
+        return self.base + x
 
 
 class TestDecorators:
@@ -1457,6 +1511,29 @@ class TestDecorators:
         assert compare(call(g2.cache_me), cached_number2)
         assert compare(call(g3.cache_me), cached_number3)
         vbt.settings.caching.reset()
+
+    def test_cached_method_pickle(self):
+        prev_enabled = vbt.settings.caching["enabled"]
+        vbt.settings.caching["enabled"] = True
+        try:
+            obj = _CachedMethodPickleTarget(10)
+            assert obj.compute(5) == 15
+            assert obj.compute(5) == 15
+            assert obj.calls == 1
+
+            for serializer in (pickle, dill):
+                restored = serializer.loads(serializer.dumps(obj))
+                restored_again = serializer.loads(serializer.dumps(restored))
+                assert restored_again.compute(5) == 15
+                assert restored_again.compute(5) == 15
+                assert restored_again.calls == 2
+
+            copied = deepcopy(obj)
+            assert copied.compute(5) == 15
+            assert copied.compute(5) == 15
+            assert copied.calls == 2
+        finally:
+            vbt.settings.caching["enabled"] = prev_enabled
 
 
 # ############# attr_.py ############# #
