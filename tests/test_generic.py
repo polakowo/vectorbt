@@ -699,6 +699,17 @@ class TestAccessors:
             ),
         )
 
+    def test_resample_apply_unsorted_index(self):
+        @njit
+        def first_nb(i, col, a):
+            return a[0]
+
+        obj = pd.DataFrame(
+            {"a": [30.0, 12.0, 10.0, 11.0]},
+            index=pd.DatetimeIndex(["2020-01-03 09:00", "2020-01-01 15:00", "2020-01-01 09:00", "2020-01-01 09:00"]),
+        )
+        pd.testing.assert_frame_equal(obj.vbt.resample_apply("1D", first_nb), obj.resample("1D").first())
+
     def test_resample_apply_edge_cases_and_dtypes(self):
         @njit
         def count_nb(i, col, a):
