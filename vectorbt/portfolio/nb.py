@@ -1884,6 +1884,28 @@ def should_update_stop_nb(stop: float, upon_stop_update: int) -> bool:
 
 
 @njit(cache=True)
+def update_avg_entry_price_nb(
+    avg_entry_price: float,
+    position_before: float,
+    position_now: float,
+    order_size: float,
+    order_price: float,
+) -> float:
+    """Update the average entry price of a position after a filled order.
+
+    Opening or reversing a position resets it to the fill price, increasing a position averages it
+    by size, and decreasing a position keeps it. Returns NaN if the position has been closed."""
+    if position_now == 0:
+        return np.nan
+    if position_before == 0 or np.sign(position_now) != np.sign(position_before):
+        return order_price
+    if abs(position_now) > abs(position_before):
+        size_before = abs(position_before)
+        return (size_before * avg_entry_price + order_size * order_price) / (size_before + order_size)
+    return avg_entry_price
+
+
+@njit(cache=True)
 def get_stop_price_nb(
     position_now: float,
     stop_price: float,
@@ -2041,6 +2063,7 @@ def simulate_from_signals_nb(
         tp_init_i = np.full(target_shape[1], -1, dtype=np.int64)
         tp_init_price = np.full(target_shape[1], np.nan, dtype=np.float64)
         tp_curr_stop = np.full(target_shape[1], np.nan, dtype=np.float64)
+        avg_entry_price = np.full(target_shape[1], np.nan, dtype=np.float64)
     else:
         sl_init_i = np.empty(0, dtype=np.int64)
         sl_init_price = np.empty(0, dtype=np.float64)
@@ -2051,6 +2074,7 @@ def simulate_from_signals_nb(
         tp_init_i = np.empty(0, dtype=np.int64)
         tp_init_price = np.empty(0, dtype=np.float64)
         tp_curr_stop = np.empty(0, dtype=np.float64)
+        avg_entry_price = np.empty(0, dtype=np.float64)
     price_arr = np.full(target_shape[1], np.nan, dtype=np.float64)
     size_arr = np.empty(target_shape[1], dtype=np.float64)
     size_type_arr = np.empty(target_shape[1], dtype=np.float64)
@@ -2384,6 +2408,13 @@ def simulate_from_signals_nb(
                     if use_stops:
                         # Update stop price
                         if order_result.status == OrderStatus.Filled:
+                            avg_entry_price[col] = update_avg_entry_price_nb(
+                                avg_entry_price[col],
+                                state.position,
+                                position_now,
+                                order_result.size,
+                                order_result.price,
+                            )
                             if position_now == 0:
                                 # Position closed -> clear stops
                                 sl_curr_i[col] = sl_init_i[col] = -1
@@ -2401,6 +2432,8 @@ def simulate_from_signals_nb(
                                     new_init_price = order.price
                                 elif _stop_entry_price == StopEntryPrice.FillPrice:
                                     new_init_price = order_result.price
+                                elif _stop_entry_price == StopEntryPrice.AvgEntryPrice:
+                                    new_init_price = avg_entry_price[col]
                                 else:
                                     new_init_price = flex_select_auto_nb(close, i, col, flex_2d)
                                 _upon_stop_update = flex_select_auto_nb(upon_stop_update, i, col, flex_2d)
@@ -2560,6 +2593,7 @@ def simulate_from_signal_func_nb(
         tp_init_i = np.full(target_shape[1], -1, dtype=np.int64)
         tp_init_price = np.full(target_shape[1], np.nan, dtype=np.float64)
         tp_curr_stop = np.full(target_shape[1], np.nan, dtype=np.float64)
+        avg_entry_price = np.full(target_shape[1], np.nan, dtype=np.float64)
     else:
         sl_init_i = np.empty(0, dtype=np.int64)
         sl_init_price = np.empty(0, dtype=np.float64)
@@ -2570,6 +2604,7 @@ def simulate_from_signal_func_nb(
         tp_init_i = np.empty(0, dtype=np.int64)
         tp_init_price = np.empty(0, dtype=np.float64)
         tp_curr_stop = np.empty(0, dtype=np.float64)
+        avg_entry_price = np.empty(0, dtype=np.float64)
     price_arr = np.full(target_shape[1], np.nan, dtype=np.float64)
     size_arr = np.empty(target_shape[1], dtype=np.float64)
     size_type_arr = np.empty(target_shape[1], dtype=np.float64)
@@ -2909,6 +2944,13 @@ def simulate_from_signal_func_nb(
                     if use_stops:
                         # Update stop price
                         if order_result.status == OrderStatus.Filled:
+                            avg_entry_price[col] = update_avg_entry_price_nb(
+                                avg_entry_price[col],
+                                state.position,
+                                position_now,
+                                order_result.size,
+                                order_result.price,
+                            )
                             if position_now == 0:
                                 # Position closed -> clear stops
                                 sl_curr_i[col] = sl_init_i[col] = -1
@@ -2926,6 +2968,8 @@ def simulate_from_signal_func_nb(
                                     new_init_price = order.price
                                 elif _stop_entry_price == StopEntryPrice.FillPrice:
                                     new_init_price = order_result.price
+                                elif _stop_entry_price == StopEntryPrice.AvgEntryPrice:
+                                    new_init_price = avg_entry_price[col]
                                 else:
                                     new_init_price = flex_select_auto_nb(close, i, col, flex_2d)
                                 _upon_stop_update = flex_select_auto_nb(upon_stop_update, i, col, flex_2d)

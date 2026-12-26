@@ -251,6 +251,7 @@ class StopEntryPriceT(tp.NamedTuple):
     Price: int = 1
     FillPrice: int = 2
     Close: int = 3
+    AvgEntryPrice: int = 4
 
 
 StopEntryPrice = StopEntryPriceT()
@@ -271,6 +272,12 @@ Attributes:
     Price: Default price.
     FillPrice: Fill price (that is, slippage is already applied).
     Close: Closing price.
+    AvgEntryPrice: Average entry price of the current position.
+
+        Fill prices weighted by size, without fees. Same as `FillPrice` until the position is increased.
+        Selling a part of the position does not change it.
+
+        The stop only follows the average if `StopUpdateMode` allows updating it upon accumulation.
 """
 
 

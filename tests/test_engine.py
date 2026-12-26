@@ -122,6 +122,42 @@ class TestEngineResolution:
             with pytest.raises(ValueError, match="non-negative"):
                 function(array, n=-1, engine="rust")
 
+    @pytest.mark.skipif(not _engine.is_rust_available(), reason="vectorbt-rust is not installed or version-compatible")
+    @pytest.mark.parametrize("older_wheel", [False, True])
+    def test_avg_entry_price_older_wheel(self, older_wheel, monkeypatch):
+        # CI also runs this test against vectorbt-rust 1.2.3, which reads the option as `Close`
+        import vectorbt_rust.portfolio
+
+        if older_wheel:
+            monkeypatch.delattr(vectorbt_rust.portfolio, "STOP_ENTRY_AVG_ENTRY_PRICE", raising=False)
+        supported = hasattr(vectorbt_rust.portfolio, "STOP_ENTRY_AVG_ENTRY_PRICE")
+
+        def exit_idx(engine, stop_entry_price="avgentryprice"):
+            order_records = vbt.Portfolio.from_signals(
+                pd.Series([100.0, 50.0, 80.0, 90.0]),
+                [True, True, False, False],
+                False,
+                size=1.0,
+                init_cash=10000.0,
+                accumulate=True,
+                tp_stop=0.1,
+                stop_entry_price=stop_entry_price,
+                engine=engine,
+            ).order_records
+            return order_records["idx"].tolist()
+
+        assert exit_idx("auto") == [0, 1, 3]
+        if supported:
+            assert exit_idx("rust") == [0, 1, 3]
+        else:
+            with pytest.raises(ValueError, match="does not support `StopEntryPrice.AvgEntryPrice`"):
+                exit_idx("rust")
+            # Also if only some elements use it
+            with pytest.raises(ValueError, match="does not support `StopEntryPrice.AvgEntryPrice`"):
+                exit_idx("rust", ["close", "avgentryprice", "close", "close"])
+        # Other options still run on Rust
+        assert exit_idx("rust", "close") == [0, 1, 2]
+
     def test_array_compatible_with_rust(self):
         assert _engine.array_compatible_with_rust(np.array([1.0, 2.0], dtype=np.float64)).supported
         assert _engine.array_compatible_with_rust(np.asfortranarray(np.ones((2, 3), dtype=np.float64))).supported

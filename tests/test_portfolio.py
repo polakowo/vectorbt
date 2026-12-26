@@ -4698,6 +4698,136 @@ class TestFromSignals:
             ),
         )
 
+    @pytest.mark.parametrize("use_callback", [False, True])
+    @pytest.mark.parametrize(
+        "direction,close,entries,exits,size,kwargs,expected",
+        [
+            # Bought at 100 and 50 -> average 75, take profit at 82.5
+            (
+                "longonly",
+                [100.0, 50.0, 80.0, 90.0],
+                [True, True, False, False],
+                False,
+                1.0,
+                dict(tp_stop=0.1),
+                [(0, 1.0, 100.0, 0), (1, 1.0, 50.0, 0), (3, 2.0, 90.0, 1)],
+            ),
+            # Bought at 100 and 95 -> average 97.5, stop loss at 87.75
+            (
+                "longonly",
+                [100.0, 95.0, 88.0, 87.0],
+                [True, True, False, False],
+                False,
+                1.0,
+                dict(sl_stop=0.1),
+                [(0, 1.0, 100.0, 0), (1, 1.0, 95.0, 0), (3, 2.0, 87.0, 1)],
+            ),
+            # Sold short at 100 and 150 -> average 125, take profit at 112.5
+            (
+                "shortonly",
+                [100.0, 150.0, 130.0, 110.0],
+                [True, True, False, False],
+                False,
+                1.0,
+                dict(tp_stop=0.1),
+                [(0, 1.0, 100.0, 1), (1, 1.0, 150.0, 1), (3, 2.0, 110.0, 0)],
+            ),
+            # Keep the stop of the first entry -> take profit at 110
+            (
+                "longonly",
+                [100.0, 50.0, 90.0, 111.0],
+                [True, True, False, False],
+                False,
+                1.0,
+                dict(tp_stop=0.1, upon_stop_update="keep"),
+                [(0, 1.0, 100.0, 0), (1, 1.0, 50.0, 0), (3, 2.0, 111.0, 1)],
+            ),
+            # Partial close: 3 at 100 and 1 at 60 -> average 90, which selling 2 doesn't change.
+            # Buying 2 more at 80 -> average 85, take profit at 93.5
+            (
+                "longonly",
+                [100.0, 60.0, 95.0, 80.0, 93.0, 94.0],
+                [True, True, False, True, False, False],
+                [False, False, True, False, False, False],
+                [3.0, 1.0, 2.0, 2.0, 0.0, 0.0],
+                dict(tp_stop=0.1),
+                [(0, 3.0, 100.0, 0), (1, 1.0, 60.0, 0), (2, 2.0, 95.0, 1), (3, 2.0, 80.0, 0), (5, 4.0, 94.0, 1)],
+            ),
+            # Reversal: bought at 100 and 80, reversed to short at 85, sold 1 more at 95 -> average 90,
+            # take profit at 81
+            (
+                "both",
+                [100.0, 80.0, 85.0, 95.0, 82.0, 80.0],
+                [True, True, False, False, False, False],
+                [False, False, True, True, False, False],
+                1.0,
+                dict(tp_stop=0.1, upon_opposite_entry="reverse"),
+                [(0, 1.0, 100.0, 0), (1, 1.0, 80.0, 0), (2, 3.0, 85.0, 1), (3, 1.0, 95.0, 1), (5, 2.0, 80.0, 0)],
+            ),
+            # Closed by the stop at 90, then bought again at 50 -> the old average is gone, take profit at 55
+            (
+                "longonly",
+                [100.0, 50.0, 90.0, 50.0, 54.0, 56.0],
+                [True, True, False, True, False, False],
+                False,
+                1.0,
+                dict(tp_stop=0.1),
+                [(0, 1.0, 100.0, 0), (1, 1.0, 50.0, 0), (2, 2.0, 90.0, 1), (3, 1.0, 50.0, 0), (5, 1.0, 56.0, 1)],
+            ),
+        ],
+        ids=["long_tp", "long_sl", "short_tp", "keep", "partial_close", "reversal", "reopen"],
+    )
+    def test_stop_entry_price_avg_entry(
+        self, direction, close, entries, exits, size, kwargs, expected, use_callback, test_engine
+    ):
+        if use_callback:
+            if test_engine == "rust":
+                pytest.skip("Rust engine doesn't support callbacks")
+            kwargs = dict(adjust_tp_func_nb=njit(lambda c: c.curr_stop), **kwargs)
+        order_records = vbt.Portfolio.from_signals(
+            pd.Series(close),
+            entries,
+            exits,
+            direction=direction,
+            size=size,
+            accumulate=True,
+            init_cash=10000.0,
+            stop_entry_price="avgentryprice",
+            engine=test_engine,
+            **kwargs,
+        ).order_records
+        record_arrays_close(
+            order_records,
+            np.array(
+                [(i, 0, idx, sz, px, 0.0, side) for i, (idx, sz, px, side) in enumerate(expected)], dtype=order_dt
+            ),
+        )
+
+    @pytest.mark.parametrize("call_seq", ["default", "auto"])
+    def test_stop_entry_price_avg_entry_cash_sharing(self, call_seq, test_engine):
+        # Averages of 75 and 30 plus slippage of 10% -> 82.5 and 33, take profit at 90.75 and 36.3
+        close = pd.DataFrame({"a": [100.0, 50.0, 90.0, 91.0, 91.0], "b": [40.0, 20.0, 36.0, 36.0, 37.0]})
+        pf = vbt.Portfolio.from_signals(
+            close,
+            [[True], [True], [False], [False], [False]],
+            False,
+            size=1.0,
+            accumulate=True,
+            slippage=0.1,
+            tp_stop=0.1,
+            stop_entry_price="avgentryprice",
+            init_cash=300.0,
+            group_by=True,
+            cash_sharing=True,
+            call_seq=call_seq,
+            engine=test_engine,
+        )
+        records = pf.orders.records.sort_values(["col", "idx"])
+        assert records["idx"].tolist() == [0, 1, 3, 0, 1, 4]
+        assert records["side"].tolist() == [0, 0, 1, 0, 0, 1]
+        np.testing.assert_allclose(records["size"], [1.0, 1.0, 2.0, 1.0, 1.0, 2.0])
+        np.testing.assert_allclose(records["price"], [110.0, 55.0, 91.0, 44.0, 22.0, 37.0])
+
     def test_stop_exit_price(self):
         entries = pd.Series([True, False, False, False, False], index=price.index)
         exits = pd.Series([False, False, False, False, False], index=price.index)

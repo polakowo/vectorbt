@@ -15,10 +15,11 @@ from vectorbt._engine import (
     col_map_compatible_with_rust,
     combine_rust_support,
     flex_array_compatible_with_rust,
+    is_rust_available,
     resolve_engine,
     resolve_random_engine,
 )
-from vectorbt.portfolio.enums import order_dt, trade_dt
+from vectorbt.portfolio.enums import StopEntryPrice, order_dt, trade_dt
 from vectorbt.records.dispatch import record_array_compatible_with_rust
 
 
@@ -39,6 +40,21 @@ def trade_record_array_compatible_with_rust(records: tp.Any) -> RustSupport:
         return support
     if records.dtype != trade_dt:
         return RustSupport(False, "Rust engine requires trade records to have `trade_dt` dtype.")
+    return RustSupport(True)
+
+
+def stop_entry_price_compatible_with_rust(stop_entry_price: tp.ArrayLike) -> RustSupport:
+    """Return whether the installed Rust engine knows the requested `StopEntryPrice` options.
+
+    Wheels released before `StopEntryPrice.AvgEntryPrice` was added treat it as `StopEntryPrice.Close`."""
+    if is_rust_available() and np.any(np.asarray(stop_entry_price) == StopEntryPrice.AvgEntryPrice):
+        import vectorbt_rust.portfolio
+
+        if not hasattr(vectorbt_rust.portfolio, "STOP_ENTRY_AVG_ENTRY_PRICE"):
+            return RustSupport(
+                False,
+                "Installed vectorbt-rust does not support `StopEntryPrice.AvgEntryPrice`, please upgrade it.",
+            )
     return RustSupport(True)
 
 
@@ -906,6 +922,7 @@ def simulate_from_signals(
             flex_array_compatible_with_rust("sl_trail", sl_trail, target_shape, np.bool_, flex_2d),
             flex_array_compatible_with_rust("tp_stop", tp_stop, target_shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("stop_entry_price", stop_entry_price, target_shape, np.int64, flex_2d),
+            stop_entry_price_compatible_with_rust(stop_entry_price),
             flex_array_compatible_with_rust("stop_exit_price", stop_exit_price, target_shape, np.int64, flex_2d),
             flex_array_compatible_with_rust("upon_stop_exit", upon_stop_exit, target_shape, np.int64, flex_2d),
             flex_array_compatible_with_rust("upon_stop_update", upon_stop_update, target_shape, np.int64, flex_2d),

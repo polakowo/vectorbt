@@ -71,6 +71,11 @@ jobs:
       - name: Install dependencies
         run: uv pip install --python .venv -e ".[test-rust]"
 
+      - name: Test fallback with a released Rust engine
+        run: |
+          uv pip install --python .venv vectorbt-rust==1.2.3
+          uv run --python .venv --no-sync pytest tests/test_engine.py -k older_wheel
+
       - name: Build local Rust engine
         run: uv run --python .venv --no-sync python -m maturin develop --manifest-path rust/Cargo.toml --release
 
