@@ -157,6 +157,16 @@ def attach_qs_methods(cls: tp.Type[tp.T], replace_signature: bool = True) -> tp.
                         pass_kwargs["benchmark"] = pass_kwargs["benchmark"].loc[~null_mask]
                     returns = returns.loc[~null_mask]
 
+                    benchmark = pass_kwargs.get("benchmark")
+                    if (
+                        isinstance(returns, pd.Series)
+                        and isinstance(benchmark, pd.Series)
+                        and returns.name == benchmark.name
+                    ):
+                        # quantstats uses the names as labels, so pass its two default titles
+                        returns = returns.rename("Strategy")
+                        pass_kwargs["benchmark"] = benchmark.rename("Benchmark")
+
                     signature(_func).bind(returns=returns, **pass_kwargs)
                     return _func(returns=returns, **pass_kwargs)
 
