@@ -218,6 +218,7 @@ const OPPOSITE_ENTRY_REVERSE: i64 = 3;
 const STOP_ENTRY_VAL_PRICE: i64 = 0;
 const STOP_ENTRY_PRICE: i64 = 1;
 const STOP_ENTRY_FILL_PRICE: i64 = 2;
+const STOP_ENTRY_AVG_ENTRY_PRICE: i64 = 4;
 
 // StopExitPrice
 const STOP_EXIT_STOP_LIMIT: i64 = 0;
@@ -3552,6 +3553,28 @@ fn should_update_stop(stop: f64, upon_stop_update: i64) -> bool {
     false
 }
 
+/// Update the average entry price of a position after a filled order.
+#[inline(always)]
+fn update_avg_entry_price(
+    avg_entry_price: f64,
+    position_before: f64,
+    position_now: f64,
+    order_size: f64,
+    order_price: f64,
+) -> f64 {
+    if position_now == 0.0 {
+        return f64::NAN;
+    }
+    if position_before == 0.0 || position_now.signum() != position_before.signum() {
+        return order_price;
+    }
+    if position_now.abs() > position_before.abs() {
+        let size_before = position_before.abs();
+        return (size_before * avg_entry_price + order_size * order_price) / (size_before + order_size);
+    }
+    avg_entry_price
+}
+
 /// Read signals from arrays and merge direction mode with LS mode.
 
 #[pyfunction]
@@ -4052,6 +4075,7 @@ fn simulate_from_signals_non_shared_inner(
         let mut sl_curr_trail = false;
         let mut tp_init_price = f64::NAN;
         let mut tp_curr_stop = f64::NAN;
+        let mut avg_entry_price = f64::NAN;
 
         for i in 0..nrows {
             // Resolve order price
@@ -4219,6 +4243,13 @@ fn simulate_from_signals_non_shared_inner(
 
                 // Update stop state after fill
                 if use_stops && order_result.status == ORDER_STATUS_FILLED {
+                    avg_entry_price = update_avg_entry_price(
+                        avg_entry_price,
+                        state.position,
+                        last_position,
+                        order_result.size,
+                        order_result.price,
+                    );
                     if last_position == 0.0 {
                         sl_curr_i = -1;
                         sl_curr_price = f64::NAN;
@@ -4234,6 +4265,8 @@ fn simulate_from_signals_non_shared_inner(
                             order.price
                         } else if sep == STOP_ENTRY_FILL_PRICE {
                             order_result.price
+                        } else if sep == STOP_ENTRY_AVG_ENTRY_PRICE {
+                            avg_entry_price
                         } else {
                             close_s.get(i, col)
                         };
@@ -4352,6 +4385,7 @@ fn simulate_from_signals_inner(
     let mut tp_init_i_arr = vec![-1i64; ncols];
     let mut tp_init_price_arr = vec![f64::NAN; ncols];
     let mut tp_curr_stop_arr = vec![f64::NAN; ncols];
+    let mut avg_entry_price_arr = vec![f64::NAN; ncols];
 
     let cash_sharing_global = group_lens.iter().any(|&g| g > 1);
     let mut temp_order_value = if cash_sharing_global && auto_call_seq {
@@ -4620,6 +4654,13 @@ fn simulate_from_signals_inner(
 
                     // Update stop state
                     if use_stops && order_result.status == ORDER_STATUS_FILLED {
+                        avg_entry_price_arr[col] = update_avg_entry_price(
+                            avg_entry_price_arr[col],
+                            position_now,
+                            new_position,
+                            order_result.size,
+                            order_result.price,
+                        );
                         if new_position == 0.0 {
                             sl_curr_i_arr[col] = -1;
                             sl_init_i_arr[col] = -1;
@@ -4638,6 +4679,8 @@ fn simulate_from_signals_inner(
                                 order.price
                             } else if sep == STOP_ENTRY_FILL_PRICE {
                                 order_result.price
+                            } else if sep == STOP_ENTRY_AVG_ENTRY_PRICE {
+                                avg_entry_price_arr[col]
                             } else {
                                 close_s.get(i, col)
                             };
@@ -6094,6 +6137,9 @@ pub fn register(m: &Bound<'_, pyo3::types::PyModule>) -> PyResult<()> {
     m.add_class::<OrderResult>()?;
     m.add_class::<ExecuteOrderState>()?;
     m.add_class::<ProcessOrderState>()?;
+
+    // Capabilities that Python checks before dispatching, since older wheels lack them
+    m.add("STOP_ENTRY_AVG_ENTRY_PRICE", STOP_ENTRY_AVG_ENTRY_PRICE)?;
 
     // Core order functions
     m.add_function(wrap_pyfunction!(order_not_filled_py, m)?)?;
