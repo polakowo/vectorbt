@@ -102,6 +102,28 @@ class TestAccessors:
         pd.testing.assert_frame_equal(ret_acc.benchmark_rets, benchmark_rets)
         pd.testing.assert_series_equal(ret_acc["a"].benchmark_rets, benchmark_rets["a"])
 
+    def test_benchmark_array_square(self, test_engine):
+        # On a square frame, broadcasting directly would silently give each column a constant benchmark.
+        benchmark = np.array([0.01, 0.02, 0.03])
+        obj = pd.DataFrame({"a": benchmark, "b": 2 * benchmark, "c": -benchmark})
+        acc = obj.vbt.returns(benchmark_rets=benchmark, engine=test_engine)
+        expected = pd.Series([1.0, 2.0, -1.0], index=obj.columns, name="beta")
+        pd.testing.assert_series_equal(acc.beta(), expected)
+        pd.testing.assert_series_equal(acc.beta(), obj.vbt.returns.beta(benchmark, engine=test_engine))
+
+    def test_benchmark_list_by_time(self):
+        benchmark = benchmark_rets["a"]
+        acc = rets.vbt.returns(benchmark_rets=benchmark.tolist())
+        expected = rets.vbt.returns(benchmark_rets=benchmark)
+        pd.testing.assert_frame_equal(acc.benchmark_rets, expected.benchmark_rets)
+        pd.testing.assert_series_equal(acc["b"].benchmark_rets, benchmark.rename("b"))
+
+    def test_benchmark_per_column(self):
+        row = np.array([0.01, 0.02, 0.03])
+        for obj, benchmark in [(rets, row), (rets.iloc[:3], row[None, :])]:
+            acc = obj.vbt.returns(benchmark_rets=benchmark)
+            np.testing.assert_array_equal(acc.benchmark_rets.values, np.tile(row, (len(obj), 1)))
+
     def test_freq(self):
         assert rets.vbt.returns.wrapper.freq == day_dt
         assert rets["a"].vbt.returns.wrapper.freq == day_dt

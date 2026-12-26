@@ -178,6 +178,15 @@ def _is_subday_freq(freq: tp.FrequencyLike) -> bool:
     return False
 
 
+def _broadcast_benchmark_rets(benchmark_rets: tp.ArrayLike, obj: tp.SeriesFrame) -> tp.SeriesFrame:
+    """Treat a 1D benchmark with one value per row like a pandas Series."""
+    if checks.is_frame(obj) and not checks.is_pandas(benchmark_rets):
+        benchmark_rets = np.asarray(benchmark_rets)
+        if benchmark_rets.shape == (len(obj),):
+            benchmark_rets = benchmark_rets[:, None]
+    return broadcast_to(benchmark_rets, obj)
+
+
 class ReturnsAccessor(GenericAccessor):
     """Accessor on top of return series. For both, Series and DataFrames.
 
@@ -185,7 +194,9 @@ class ReturnsAccessor(GenericAccessor):
 
     Args:
         obj (pd.Series or pd.DataFrame): Pandas object representing returns.
-        benchmark_rets (array_like): Pandas object representing benchmark returns.
+        benchmark_rets (array_like): Benchmark returns. A 1D array with one value per row is
+            shared across columns, even for a square DataFrame. Use shape `(1, n_columns)`
+            for a constant return per column.
         year_freq (any): Year frequency for annualization purposes.
         defaults (dict): Defaults that override `returns.defaults` in `vectorbt._settings.settings`.
         **kwargs: Keyword arguments that are passed down to `vectorbt.generic.accessors.GenericAccessor`."""
@@ -208,7 +219,7 @@ class ReturnsAccessor(GenericAccessor):
         )
 
         if benchmark_rets is not None:
-            benchmark_rets = broadcast_to(benchmark_rets, obj)
+            benchmark_rets = _broadcast_benchmark_rets(benchmark_rets, obj)
         self._benchmark_rets = benchmark_rets
         self._year_freq = year_freq
         self._defaults = defaults
