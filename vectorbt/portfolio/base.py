@@ -1437,7 +1437,7 @@ from vectorbt.portfolio.logs import Logs
 from vectorbt.portfolio.orders import Orders
 from vectorbt.portfolio.trades import Trades, EntryTrades, ExitTrades, Positions
 from vectorbt.returns import dispatch as returns_dispatch
-from vectorbt.returns.accessors import ReturnsAccessor
+from vectorbt.returns.accessors import ReturnsAccessor, _broadcast_benchmark_rets
 from vectorbt.signals.generators import RANDNX, RPROBNX
 from vectorbt.utils import checks
 from vectorbt.utils.colors import adjust_opacity
@@ -5409,7 +5409,8 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         Args:
             column (str): Name of the column/group to plot.
             group_by (any): Group or ungroup columns. See `vectorbt.base.column_grouper.ColumnGrouper`.
-            benchmark_rets (array_like): Benchmark returns.
+            benchmark_rets (array_like): Benchmark returns. A 1D array with one value per row is
+                shared across columns or groups.
 
                 If None, will use `Portfolio.benchmark_returns`.
             use_asset_returns (bool): Whether to plot asset returns.
@@ -5422,7 +5423,7 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         if benchmark_rets is None:
             benchmark_rets = self.benchmark_returns(group_by=group_by)
         else:
-            benchmark_rets = broadcast_to(benchmark_rets, self.wrapper.dummy(group_by=group_by))
+            benchmark_rets = _broadcast_benchmark_rets(benchmark_rets, self.wrapper.dummy(group_by=group_by))
         benchmark_rets = self.select_one_from_obj(benchmark_rets, self.wrapper.regroup(group_by), column=column)
         kwargs = merge_dicts(
             dict(
