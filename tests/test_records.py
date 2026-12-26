@@ -596,6 +596,13 @@ class TestMappedArray:
             ),
         )
 
+    def test_value_counts_strings(self):
+        mapped = mapped_array.apply_mapping({x: f"v{x}" for x in range(10, 19)})
+        expected = pd.Series(mapped.values).value_counts().sort_index()
+        value_counts = mapped.value_counts(group_by=True)
+        assert value_counts.index.tolist() == expected.index.tolist()
+        assert value_counts.tolist() == expected.tolist()
+
     def test_value_counts(self):
         pd.testing.assert_series_equal(
             mapped_array["a"].value_counts(),

@@ -1062,6 +1062,26 @@ class TestAccessors:
             ),
         )
 
+    @pytest.mark.parametrize(
+        "dtype",
+        ["object", "str", "string", "category", pd.CategoricalDtype(["low", "mid", "high"], ordered=True)],
+    )
+    def test_value_counts_strings(self, dtype):
+        sr = pd.Series(["mid", "low", None, "high", "mid"], dtype=dtype)
+        expected = sr.value_counts().sort_index()
+        value_counts = sr.vbt.value_counts(dropna=True)
+        assert value_counts.index.tolist() == expected.index.tolist()
+        assert value_counts.tolist() == expected.tolist()
+        value_counts = sr.vbt.value_counts()
+        assert pd.isnull(value_counts.index[-1])
+        assert value_counts.tolist() == [*expected.tolist(), 1]
+
+    @pytest.mark.parametrize("dtype", ["Int64", "category"])
+    def test_value_counts_mapping_extension_dtype(self, dtype):
+        sr = pd.Series([1, 0, None, 1], dtype=dtype)
+        value_counts = sr.vbt.value_counts(mapping={0: "off", 1: "on"})
+        assert value_counts.to_dict() == {"off": 1, "on": 2, None: 1}
+
     def test_value_counts(self):
         pd.testing.assert_series_equal(
             df["a"].vbt.value_counts(),

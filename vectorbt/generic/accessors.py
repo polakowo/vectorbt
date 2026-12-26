@@ -1292,7 +1292,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
                 mapping = self.wrapper.columns
             mapping = to_mapping(mapping)
         engine = engine if engine is not None else self.engine
-        codes, uniques = pd.factorize(self.obj.values.flatten(), sort=False, use_na_sentinel=False)
+        codes, uniques = pd.factorize(self.obj.values.ravel(), sort=False, use_na_sentinel=False)
         codes = codes.reshape(self.wrapper.shape_2d)
         group_lens = self.wrapper.grouper.get_group_lens(group_by=group_by)
         value_counts = dispatch.value_counts(codes, len(uniques), group_lens, engine=engine)
@@ -1305,12 +1305,12 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
                     missing_keys.append(x)
             value_counts = np.vstack((value_counts, np.full((len(missing_keys), value_counts.shape[1]), 0)))
             uniques = np.concatenate((uniques, np.array(missing_keys)))
-        nan_mask = np.isnan(uniques)
+        nan_mask = pd.isnull(uniques)
         if dropna:
             value_counts = value_counts[~nan_mask]
             uniques = uniques[~nan_mask]
         if sort_uniques:
-            new_indices = uniques.argsort(kind="stable")
+            new_indices = pd.Series(uniques).sort_values(kind="stable").index.values
             value_counts = value_counts[new_indices]
             uniques = uniques[new_indices]
         value_counts_sum = value_counts.sum(axis=1)
@@ -1325,7 +1325,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
             uniques = uniques[new_indices]
         value_counts_pd = self.wrapper.wrap(
             value_counts,
-            index=uniques,
+            index=np.asarray(uniques),
             group_by=group_by,
             **merge_dicts({}, wrap_kwargs),
         )
