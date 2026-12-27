@@ -2150,6 +2150,32 @@ class TestArray:
         np.testing.assert_array_equal(array_.get_ranges_arr(0, [1, 2, 3]), np.array([0, 0, 1, 0, 1, 2]))
         np.testing.assert_array_equal(array_.get_ranges_arr([0, 1, 2], 3), np.array([0, 1, 2, 1, 2, 2]))
         np.testing.assert_array_equal(array_.get_ranges_arr([0, 3], [3, 6]), np.array([0, 1, 2, 3, 4, 5]))
+        # Empty ranges at start, middle, end, or broadcasted
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 10, 5], [2, 10, 7]), np.array([0, 1, 5, 6]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([10, 5], [10, 7]), np.array([5, 6]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 5], [2, 5]), np.array([0, 1]))
+        np.testing.assert_array_equal(
+            array_.get_ranges_arr([10, 0, 10, 20, 5, 8], [10, 2, 10, 20, 7, 8]),
+            np.array([0, 1, 5, 6]),
+        )
+        np.testing.assert_array_equal(array_.get_ranges_arr(0, [0, 1, 2]), np.array([0, 0, 1]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 1, 2], 2), np.array([0, 1, 1]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([-5, 0, -2], [-3, 0, 0]), np.array([-5, -4, -2, -1]))
+        # Non-positive (reversed) ranges
+        np.testing.assert_array_equal(array_.get_ranges_arr([5, 0, 7], [3, 2, 4]), np.array([0, 1]))
+        # All-empty or zero-length inputs
+        for starts, ends in [
+            (5, 5),
+            (5, 2),
+            ([5, 5], [5, 5]),
+            ([5, 4], [2, 1]),
+            ([], []),
+            ([], 3),
+            (0, []),
+        ]:
+            res = array_.get_ranges_arr(starts, ends)
+            np.testing.assert_array_equal(res, np.empty(0, dtype=int))
+            assert res.dtype == np.dtype(int)
 
     def test_uniform_summing_to_one_nb(self):
         @njit
