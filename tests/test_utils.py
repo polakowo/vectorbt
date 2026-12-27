@@ -734,6 +734,30 @@ class TestConfig:
         cfg.__setitem__("b", 0, force=True)
         assert dict(cfg) == dict(a=0, b=0)
 
+    @pytest.mark.parametrize("flags,error", [(dict(readonly=True), TypeError), (dict(frozen_keys=True), KeyError)])
+    def test_config_setdefault_guarded(self, flags, error):
+        """A lookup is allowed on protected configs, but inserting a new key is blocked."""
+        cfg = config.Config(dict(a=1), **flags)
+        assert cfg.setdefault("a", 2) == 1
+        with pytest.raises(error):
+            cfg.setdefault("b", 2)
+        assert dict(cfg) == dict(a=1)
+        assert cfg.a == 1 and not hasattr(cfg, "b")
+        assert cfg.reset_dct_ == dict(a=1)
+
+    def test_config_setdefault_attrs(self):
+        """Inserted defaults share identity with their attributes and disappear on reset."""
+        cfg = config.Config(dict(a=1), as_attrs=True)
+        assert cfg.setdefault("empty") is None
+        assert cfg.setdefault("empty", 2) is None
+        assert cfg["empty"] is cfg.empty is None
+        value = []
+        assert cfg.setdefault("values_list", value) is value
+        assert cfg["values_list"] is cfg.values_list is value
+        cfg.reset()
+        assert dict(cfg) == dict(a=1)
+        assert not hasattr(cfg, "empty") and not hasattr(cfg, "values_list")
+
     def test_config_merge_with(self):
         cfg1 = config.Config(dict(a=0, dct=dict(b=1, dct=config.Config(dict(c=2), readonly=False))), readonly=False)
         cfg2 = config.Config(dict(d=3, dct=config.Config(dict(e=4, dct=dict(f=5)), readonly=True)), readonly=True)

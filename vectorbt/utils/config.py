@@ -510,6 +510,13 @@ class Config(PickleableDict, Documented):
         if self.as_attrs_:
             self.__dict__[k] = v
 
+    def setdefault(self, key: tp.Any, default: tp.Any = None, /) -> tp.Any:
+        """Return the existing value or insert the default through the config's write guards."""
+        if key not in self:
+            self[key] = default
+            return default
+        return self[key]
+
     def __delattr__(self, k: str) -> None:
         if self.as_attrs_:
             self.__delitem__(k)
