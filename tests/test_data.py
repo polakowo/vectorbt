@@ -562,6 +562,116 @@ class TestData:
         else:
             pd.testing.assert_series_equal(data.update().data["A"], pd.Series([1.0, expected]))
 
+    @pytest.mark.parametrize("as_series_update", [False, True])
+    def test_update_missing_columns_nan(self, as_series_update):
+        init_idx = pd.date_range("2020-01-01", periods=2, tz="UTC")
+        upd_idx = pd.date_range("2020-01-03", periods=1, tz="UTC")
+        full_idx = pd.date_range("2020-01-01", periods=3, tz="UTC")
+
+        class UpdatingData(vbt.Data):
+            @classmethod
+            def download_symbol(cls, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx)
+                return pd.DataFrame({"Close": [10.0, 20.0]}, index=init_idx)
+
+            def update_symbol(self, symbol, **kwargs):
+                val = 3.5 if symbol == "A" else 30.0
+                if as_series_update:
+                    return pd.Series([val], index=upd_idx, name="Close")
+                return pd.DataFrame({"Close": [val]}, index=upd_idx)
+
+        with pytest.warns(UserWarning, match="Symbols have mismatching columns"):
+            data = UpdatingData.download(["A", "B"], missing_columns="nan")
+
+        updated = data.update()
+        pd.testing.assert_frame_equal(
+            updated.data["A"],
+            pd.DataFrame({"Close": [1.5, 2.5, 3.5], "Open": [1.0, 2.0, np.nan]}, index=full_idx),
+        )
+        pd.testing.assert_frame_equal(
+            updated.data["B"],
+            pd.DataFrame({"Close": [10.0, 20.0, 30.0], "Open": [np.nan, np.nan, np.nan]}, index=full_idx),
+        )
+        pd.testing.assert_index_equal(updated.wrapper.columns, pd.Index(["Close", "Open"]))
+
+    def test_update_missing_columns_nan_series_and_single_symbol(self):
+        class SingleFrameData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5]}, index=[2])
+
+        frame_data = SingleFrameData.from_data(
+            {"A": pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=[0, 1])},
+            missing_columns="nan",
+        )
+        updated_frame = frame_data.update()
+        pd.testing.assert_frame_equal(
+            updated_frame.data["A"],
+            pd.DataFrame({"Open": [1.0, 2.0, np.nan], "Close": [1.5, 2.5, 3.5]}, index=[0, 1, 2]),
+        )
+
+        class MissingSeriesColData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Other": [3.5]}, index=[2])
+
+        sr_data = MissingSeriesColData.from_data(
+            {"A": pd.Series([1.0, 2.0], index=[0, 1], name="Close")},
+            missing_columns="nan",
+        )
+        updated_sr = sr_data.update()
+        pd.testing.assert_series_equal(
+            updated_sr.data["A"],
+            pd.Series([1.0, 2.0, np.nan], index=[0, 1, 2], name="Close"),
+        )
+
+    def test_update_missing_columns_drop_and_raise(self):
+        init_idx = pd.date_range("2020-01-01", periods=2, tz="UTC")
+        upd_idx = pd.date_range("2020-01-03", periods=1, tz="UTC")
+        full_idx = pd.date_range("2020-01-01", periods=3, tz="UTC")
+
+        class DropData(vbt.Data):
+            @classmethod
+            def download_symbol(cls, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx)
+                return pd.DataFrame({"Close": [10.0, 20.0]}, index=init_idx)
+
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5 if symbol == "A" else 30.0]}, index=upd_idx)
+
+        with pytest.warns(UserWarning, match="Symbols have mismatching columns"):
+            drop_data = DropData.download(["A", "B"], missing_columns="drop")
+        updated_drop = drop_data.update()
+        pd.testing.assert_frame_equal(
+            updated_drop.data["A"], pd.DataFrame({"Close": [1.5, 2.5, 3.5]}, index=full_idx)
+        )
+        pd.testing.assert_frame_equal(
+            updated_drop.data["B"], pd.DataFrame({"Close": [10.0, 20.0, 30.0]}, index=full_idx)
+        )
+
+        class MissingInUpdateData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5 if symbol == "A" else 30.0]}, index=upd_idx)
+
+        base_frames = {
+            "A": pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx),
+            "B": pd.DataFrame({"Open": [9.0, 19.0], "Close": [10.0, 20.0]}, index=init_idx),
+        }
+        for missing in ["drop", "raise"]:
+            data = MissingInUpdateData.from_data(base_frames, missing_columns=missing)
+            with pytest.raises(KeyError):
+                data.update()
+
+        class MismatchInUpdateData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [3.0], "Close": [3.5]}, index=upd_idx)
+                return pd.DataFrame({"Close": [30.0]}, index=upd_idx)
+
+        raise_data = MismatchInUpdateData.from_data(base_frames, missing_columns="raise")
+        with pytest.raises(ValueError, match="Symbols have mismatching columns"):
+            raise_data.update()
+
     def test_update(self):
         pd.testing.assert_series_equal(
             MyData.download(0, shape=(5,), return_arr=True).update().data[0],
