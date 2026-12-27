@@ -2258,6 +2258,20 @@ class TestPortfolioRustParity:
         self.call_seq[:, 1] = 1
         self.call_seq[:, 2] = 0
 
+    @pytest.mark.parametrize("seed", [0, 42])
+    def test_from_orders_seeded_rejection(self, seed):
+        # Repeated simulations must replay the same decisions, including rejected orders.
+        close = pd.Series(np.linspace(1.0, 2.0, 100))
+        kwargs = dict(size=1.0, init_cash=1000.0, reject_prob=0.5, log=True, seed=seed, engine="rust")
+        first = vbt.Portfolio.from_orders(close, **kwargs)
+        second = vbt.Portfolio.from_orders(close, **kwargs)
+        assert 0 < len(first.order_records) < len(close)
+        np.testing.assert_array_equal(first.order_records, second.order_records)
+        for field in first.log_records.dtype.names:
+            np.testing.assert_array_equal(first.log_records[field], second.log_records[field])
+        pd.testing.assert_series_equal(first.cash(), second.cash())
+        assert first.final_value() == second.final_value()
+
     def test_from_orders_parity(self):
         price = pd.DataFrame(
             {
