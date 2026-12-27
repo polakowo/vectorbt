@@ -212,8 +212,11 @@ def should_cache(func_name: str, instance: object, func: tp.Optional[tp.Callable
             if isinstance(cond.func, cached_property):  # cached_property
                 if func != cond.func.func:
                     return start_rank
-            elif callable(cond.func) and hasattr(func, "func") and hasattr(cond.func, "func"):  # cached_method
-                if func.func != cond.func.func:
+            elif callable(cond.func):  # cached_method or callable
+                if hasattr(cond.func, "func"):
+                    if not hasattr(func, "func") or func.func != cond.func.func:
+                        return start_rank
+                elif func != cond.func:
                     return start_rank
             elif isinstance(cond.func, str):
                 if func_name != cond.func:
