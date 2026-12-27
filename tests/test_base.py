@@ -2833,6 +2833,50 @@ class TestCombineFns:
 class TestAccessors:
     def test_indexing(self):
         pd.testing.assert_series_equal(df4.vbt["a6"].obj, df4["a6"].vbt.obj)
+        assert df4.vbt["a6"].is_series()
+        pd.testing.assert_series_equal(df4.vbt.iloc[:, 0].obj, df4.iloc[:, 0])
+        assert df4.vbt.iloc[:, 0].is_series()
+
+        # Single-row selection collapses 2D frame to 1D series accessor
+        for selected, expected in [
+            (df4.vbt.iloc[0], df4.iloc[0]),
+            (df4.vbt.iloc[0, :2], df4.iloc[0, :2]),
+            (df4.vbt.iloc[0, [2, 0]], df4.iloc[0, [2, 0]]),
+            (df4.vbt.loc["y6"], df4.loc["y6"]),
+            (df4.vbt.xs("z6"), df4.xs("z6")),
+            (df3.vbt.iloc[0], df3.iloc[0]),
+            (df5.vbt.iloc[0], df5.iloc[0]),
+            (df5.vbt.loc[("y7", "y8")], df5.loc[("y7", "y8")]),
+        ]:
+            assert selected.is_series()
+            pd.testing.assert_series_equal(selected.obj, expected)
+
+        df_int = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+        assert df_int.vbt.iloc[0].is_series()
+        pd.testing.assert_series_equal(df_int.vbt.iloc[0].obj, pd.Series([1, 3], index=["a", "b"]))
+        pd.testing.assert_series_equal(df_int.vbt.iloc[1].obj, df_int.iloc[1])
+
+        # 2D selections and Series slicing
+        assert df4.vbt.iloc[[0]].is_frame()
+        pd.testing.assert_frame_equal(df4.vbt.iloc[[0]].obj, df4.iloc[[0]])
+        assert df4.vbt.iloc[[2, 0], [1, 0]].is_frame()
+        pd.testing.assert_frame_equal(df4.vbt.iloc[[2, 0], [1, 0]].obj, df4.iloc[[2, 0], [1, 0]])
+        assert sr2.vbt.iloc[:2].is_series()
+        pd.testing.assert_series_equal(sr2.vbt.iloc[:2].obj, sr2.iloc[:2])
+
+        # Child accessors inheriting BaseAccessor.indexing_func
+        sig_df = pd.DataFrame({"a": [True, False], "b": [False, True]}, index=["r0", "r1"])
+        sig_row = sig_df.vbt.signals.iloc[0]
+        assert sig_row.is_series()
+        pd.testing.assert_series_equal(sig_row.obj, sig_df.iloc[0])
+
+        ohlcv_df = pd.DataFrame(
+            {"Open": [1.0, 2.0], "High": [1.5, 2.5], "Low": [0.5, 1.5], "Close": [1.2, 2.2]},
+            index=["t0", "t1"],
+        )
+        ohlcv_row = ohlcv_df.vbt.ohlcv.iloc[0]
+        assert ohlcv_row.is_series()
+        pd.testing.assert_series_equal(ohlcv_row.obj, ohlcv_df.iloc[0])
 
     def test_freq(self):
         ts = pd.Series(
