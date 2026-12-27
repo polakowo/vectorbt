@@ -214,6 +214,12 @@ class TestColumnGrouper:
         assert not column_grouper.ColumnGrouper(grouped_columns, group_by=0).is_group_count_changed(
             group_by=grouped_columns.get_level_values(0) + 1
         )  # only labels
+        assert column_grouper.ColumnGrouper(grouped_columns, group_by=0).is_group_count_changed(
+            group_by=grouped_columns.get_level_values(1)
+        )
+        assert not column_grouper.ColumnGrouper(grouped_columns, group_by=0).is_group_count_changed(
+            group_by=pd.Index([0, 0, 1, 1, 1, 1, 1, 1])
+        )  # same number of groups
 
     def test_check_group_by(self):
         column_grouper.ColumnGrouper(grouped_columns, group_by=None, allow_enable=True).check_group_by(group_by=0)
@@ -944,6 +950,18 @@ class TestWrapping:
             df4_grouped_wrapper.grouper.group_by,
         )
         assert df4_grouped_wrapping.regroup(False).wrapper.grouper.group_by is None
+
+    @pytest.mark.parametrize("index_cls", [list, pd.Index])
+    def test_regroup_group_count(self, index_cls):
+        one_group, two_groups = index_cls(["g1", "g1", "g1"]), index_cls(["g1", "g1", "g2"])
+        wrapper = array_wrapper.ArrayWrapper.from_obj(df4)
+        assert wrapper.regroup(one_group).regroup(two_groups).grouped_ndim == 2
+        assert wrapper.regroup(two_groups).regroup(one_group).grouped_ndim == 1
+        pd.testing.assert_series_equal(
+            wrapper.regroup(one_group).wrap_reduced(np.array([1, 2]), group_by=two_groups),
+            pd.Series([1, 2], index=["g1", "g2"]),
+        )
+        assert wrapper.regroup(two_groups).wrap_reduced(np.array([1]), group_by=one_group) == 1
 
     def test_select_one(self):
         assert sr2_wrapping.select_one() == sr2_wrapping

@@ -221,7 +221,10 @@ class ColumnGrouper(Configured):
         if group_by is None or (group_by is False and self.group_by is None):
             return False
         if isinstance(group_by, pd.Index) and isinstance(self.group_by, pd.Index):
-            return len(group_by) != len(self.group_by)
+            # Both mappers have one entry per column, so compare the groups they produce
+            new_groups = get_groups_and_index(self.columns, group_by)[1]
+            groups = get_groups_and_index(self.columns, self.group_by)[1]
+            return len(new_groups) != len(groups)
         return True
 
     def check_group_by(
