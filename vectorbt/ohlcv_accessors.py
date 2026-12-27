@@ -144,8 +144,12 @@ class OHLCVDFAccessor(GenericDFAccessor):  # pragma: no cover
 
     def get_column(self, col_name: str) -> tp.Optional[tp.Series]:
         """Get column from `OHLCVDFAccessor.column_names`."""
-        df_column_names = self.obj.columns.str.lower().tolist()
-        col_name = self.column_names[col_name].lower()
+        col_name = self.column_names[col_name]
+        if col_name is None:
+            return None
+        if isinstance(col_name, str):
+            col_name = col_name.lower()
+        df_column_names = [c.lower() if isinstance(c, str) else c for c in self.obj.columns]
         if col_name not in df_column_names:
             return None
         return self.obj.iloc[:, df_column_names.index(col_name)]
