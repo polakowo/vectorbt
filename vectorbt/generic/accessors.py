@@ -450,6 +450,10 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         wrap_kwargs: tp.KwargsLike = None,
     ) -> tp.SeriesFrame:  # pragma: no cover
         """See `vectorbt.generic.dispatch.ewm_mean`."""
+        if minp is None:
+            minp = span
+        if minp > span:
+            raise ValueError("minp must be <= span")
         engine = engine if engine is not None else self.engine
         if not adjust and int(pd.__version__.split(".")[0]) >= 3 and wrap_kwargs is None:
             return self.obj.ewm(span=span, min_periods=minp, adjust=adjust).mean()
@@ -1219,21 +1223,20 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
             max    5.000000  5.000000  3.00000
             ```
         """
+        is_pandas3 = int(pd.__version__.split(".")[0]) >= 3
+        if percentiles is not None:
+            percentiles = np.unique(reshape_fns.to_1d_array(percentiles))
         if (
-            int(pd.__version__.split(".")[0]) >= 3
+            is_pandas3
             and not self.wrapper.grouper.is_grouped(group_by=group_by)
             and wrap_kwargs is None
             and ddof == 1
         ):
             return self.obj.describe(percentiles=percentiles)
-        if percentiles is not None:
-            percentiles = reshape_fns.to_1d_array(percentiles)
-        else:
+        if percentiles is None:
             percentiles = np.array([0.25, 0.5, 0.75])
-        percentiles = percentiles.tolist()
-        if 0.5 not in percentiles:
-            percentiles.append(0.5)
-        percentiles = np.unique(percentiles)
+        if not is_pandas3 and 0.5 not in percentiles:
+            percentiles = np.unique(np.append(percentiles, 0.5))
         perc_formatted = pd.io.formats.format.format_percentiles(percentiles)
         index = pd.Index(["count", "mean", "std", "min", *perc_formatted, "max"])
         wrap_kwargs = merge_dicts(dict(name_or_index=index), wrap_kwargs)

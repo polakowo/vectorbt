@@ -503,6 +503,26 @@ class TestAccessors:
         )
         pd.testing.assert_frame_equal(df.vbt.ewm_mean(test_window), df.ewm(span=test_window).mean())
 
+    @pytest.mark.parametrize("test_adjust", [False, True])
+    def test_ewm_mean_minp_edges(self, test_adjust):
+        s = pd.Series([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], name="a")
+        pd.testing.assert_series_equal(
+            s.vbt.ewm_mean(5, minp=None, adjust=test_adjust),
+            s.vbt.ewm_mean(5, minp=None, adjust=test_adjust, wrap_kwargs={}),
+        )
+        pd.testing.assert_series_equal(
+            s.vbt.ewm_mean(5, minp=None, adjust=test_adjust),
+            s.ewm(span=5, min_periods=5, adjust=test_adjust).mean(),
+        )
+        pd.testing.assert_frame_equal(
+            df.vbt.ewm_mean(3, minp=None, adjust=test_adjust),
+            df.vbt.ewm_mean(3, minp=None, adjust=test_adjust, wrap_kwargs={}),
+        )
+        with pytest.raises(ValueError, match="minp must be <= span"):
+            s.vbt.ewm_mean(3, minp=5, adjust=test_adjust)
+        with pytest.raises(ValueError, match="minp must be <= span"):
+            df.vbt.ewm_mean(3, minp=5, adjust=test_adjust)
+
     @pytest.mark.parametrize(
         "test_window,test_minp,test_adjust,test_ddof", list(product([1, 2, 3, 4, 5], [1, None], [False, True], [0, 1]))
     )
@@ -1059,6 +1079,36 @@ class TestAccessors:
                     "g2": df["c"].describe(percentiles=np.arange(0, 1, 0.1)).values,
                 },
                 index=test_against.index,
+            ),
+        )
+        pd.testing.assert_series_equal(
+            df["a"].vbt.describe(percentiles=0.1),
+            df["a"].vbt.describe(percentiles=0.1, wrap_kwargs={}),
+        )
+        pd.testing.assert_series_equal(
+            df["a"].vbt.describe(percentiles=0.1),
+            df["a"].describe(percentiles=[0.1]),
+        )
+        pd.testing.assert_frame_equal(
+            df.vbt.describe(percentiles=0.1),
+            df.vbt.describe(percentiles=0.1, wrap_kwargs={}),
+        )
+        pd.testing.assert_frame_equal(
+            df.vbt.describe(percentiles=[]),
+            df.vbt.describe(percentiles=[], wrap_kwargs={}),
+        )
+        pd.testing.assert_series_equal(
+            df["a"].vbt.describe(percentiles=[0.9, 0.1, 0.1]),
+            df["a"].vbt.describe(percentiles=[0.9, 0.1, 0.1], wrap_kwargs={}),
+        )
+        pd.testing.assert_frame_equal(
+            df.vbt.describe(percentiles=0.1, group_by=group_by),
+            pd.DataFrame(
+                {
+                    "g1": df[["a", "b"]].stack().describe(percentiles=[0.1]).values,
+                    "g2": df["c"].describe(percentiles=[0.1]).values,
+                },
+                index=df.describe(percentiles=[0.1]).index,
             ),
         )
 
