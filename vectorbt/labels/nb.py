@@ -208,6 +208,18 @@ def bn_cont_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d) -> tp.
 
 
 @njit(cache=True)
+def _ieee_div_nb(num: float, denom: float) -> float:
+    """Divide two scalars using IEEE 754 semantics when the denominator is zero."""
+    if denom == 0.0:
+        if num == 0.0 or np.isnan(num):
+            return np.nan
+        if np.copysign(1.0, float(denom)) < 0.0:
+            return -np.inf if num > 0.0 else np.inf
+        return np.inf if num > 0.0 else -np.inf
+    return num / denom
+
+
+@njit(cache=True)
 def bn_cont_sat_trend_labels_nb(
     close: tp.Array2d,
     local_extrema: tp.Array2d,
@@ -242,19 +254,19 @@ def bn_cont_sat_trend_labels_nb(
 
             for i in range(prev_i, next_i):
                 if close[next_i, col] > close[prev_i, col]:
-                    _start = _max / (1 + _pos_th)
+                    _start = _ieee_div_nb(_max, 1 + _pos_th)
                     _end = _min * (1 + _pos_th)
                     if _max >= _end and close[i, col] <= _start:
                         out[i, col] = 1
                     else:
-                        out[i, col] = 1 - (close[i, col] - _start) / (_max - _start)
+                        out[i, col] = 1 - _ieee_div_nb(close[i, col] - _start, _max - _start)
                 else:
-                    _start = _min / (1 - _neg_th)
+                    _start = _ieee_div_nb(_min, 1 - _neg_th)
                     _end = _max * (1 - _neg_th)
                     if _min <= _end and close[i, col] >= _start:
                         out[i, col] = 0
                     else:
-                        out[i, col] = 1 - (close[i, col] - _min) / (_start - _min)
+                        out[i, col] = 1 - _ieee_div_nb(close[i, col] - _min, _start - _min)
 
     return out
 
@@ -282,7 +294,8 @@ def pct_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d, normalize:
                     delta = -float(current - target)
                 else:
                     delta = target - current
-                out[i, col] = delta / (target if normalize_up else current)
+                denom = target if normalize_up else current
+                out[i, col] = _ieee_div_nb(delta, denom)
 
     return out
 

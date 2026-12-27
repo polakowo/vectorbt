@@ -5,6 +5,9 @@ import pandas as pd
 import pytest
 
 import vectorbt as vbt
+from vectorbt import _engine
+from vectorbt.labels import dispatch as labels_dispatch
+from vectorbt.labels.enums import TrendMode
 
 close_ts = pd.DataFrame(
     {"a": [1, 2, 1, 2, 3, 2], "b": [3, 2, 3, 2, 1, 2]},
@@ -431,6 +434,97 @@ class TestGenerators:
         extrema = np.array([1, -1, 1])[:, None]
         labels = vbt.labels.nb.pct_trend_labels_nb(close, extrema, False)
         np.testing.assert_allclose(labels[:, 0], [-1 / (base + 1), 1 / base, np.nan])
+
+    def test_TRENDLB_pct_zero_denominator(self):
+        close = np.array([[-5.0], [-2.0], [0.0], [3.0], [-1.0]])
+        actual = labels_dispatch.trend_labels_apply(close, 0.1, 0.1, TrendMode.PctChange, engine="numba")
+        expected = np.array([[-1.6], [-2.5], [np.inf], [-4.0 / 3.0], [np.nan]])
+        np.testing.assert_allclose(actual, expected, equal_nan=True)
+
+        # Target extremum is 0.0 under PctChangeNorm, plus 0/0 -> nan and negative/0 -> -inf.
+        close_zero_target = np.array([[-5.0], [0.0], [0.0], [-3.0]])
+        extrema = np.array([[-1], [0], [1], [-1]], dtype=np.int64)
+        actual_norm = labels_dispatch.pct_trend_labels(close_zero_target, extrema, True, engine="numba")
+        np.testing.assert_allclose(actual_norm, np.array([[np.inf], [np.nan], [-np.inf], [np.nan]]), equal_nan=True)
+
+        # Signed negative zero denominator preserves IEEE 754 sign (-inf).
+        close_neg_zero = np.array([[-5.0], [-0.0], [3.0]])
+        extrema_neg_zero = np.array([[-1], [0], [1]], dtype=np.int64)
+        actual_neg_zero = labels_dispatch.pct_trend_labels(close_neg_zero, extrema_neg_zero, False, engine="numba")
+        np.testing.assert_allclose(actual_neg_zero, np.array([[-1.6], [-np.inf], [np.nan]]), equal_nan=True)
+
+        # Unsigned integer price of 0 produces IEEE 754 inf rather than ZeroDivisionError.
+        close_uint = np.array([[0], [5], [0]], dtype=np.uint64)
+        extrema_uint = np.array([[-1], [1], [-1]], dtype=np.int64)
+        actual_uint = vbt.labels.nb.pct_trend_labels_nb(close_uint, extrema_uint, False)
+        np.testing.assert_allclose(actual_uint, np.array([[np.inf], [-1.0], [np.nan]]), equal_nan=True)
+
+    def test_TRENDLB_bn_cont_sat_zero_denominator(self):
+        extrema_down = np.array([[1], [0], [-1]], dtype=np.int64)
+        extrema_up = np.array([[-1], [0], [1]], dtype=np.int64)
+
+        # neg_th=1.0 -> 1 - neg_th == 0.0 with _min > 0, _min == 0, and _min < 0.
+        actual_pos_min = labels_dispatch.bn_cont_sat_trend_labels(
+            np.array([[3.0], [2.0], [1.0]]), extrema_down, 0.1, 1.0, engine="numba"
+        )
+        np.testing.assert_allclose(actual_pos_min, np.array([[1.0], [1.0], [np.nan]]), equal_nan=True)
+
+        actual_zero_min = labels_dispatch.trend_labels_apply(
+            np.array([[3.0], [1.0], [0.0]]), 0.1, 1.0, TrendMode.BinaryContSat, engine="numba"
+        )
+        np.testing.assert_allclose(actual_zero_min, np.array([[np.nan], [np.nan], [np.nan]]), equal_nan=True)
+
+        actual_neg_min = labels_dispatch.trend_labels_apply(
+            np.array([[3.0], [0.0], [-1.0]]), 0.1, 1.0, TrendMode.BinaryContSat, engine="numba"
+        )
+        np.testing.assert_allclose(actual_neg_min, np.array([[0.0], [0.0], [np.nan]]), equal_nan=True)
+
+        # neg_th > 1.0 with _min == 0.0 -> _start == -0.0 and (_start - _min) == -0.0 in the else branch.
+        actual_start_eq_min = labels_dispatch.bn_cont_sat_trend_labels(
+            np.array([[2.0], [0.0], [0.0]]), extrema_down, 0.1, 1.5, engine="numba"
+        )
+        np.testing.assert_allclose(actual_start_eq_min, np.array([[np.inf], [np.nan], [np.nan]]), equal_nan=True)
+
+        # _max == _start in going_up (zero max and underflowed threshold).
+        actual_zero_max = labels_dispatch.bn_cont_sat_trend_labels(
+            np.array([[-2.0], [-1.0], [0.0]]), extrema_up, 0.1, 0.1, engine="numba"
+        )
+        np.testing.assert_allclose(actual_zero_max, np.array([[1.0], [1.0], [np.nan]]), equal_nan=True)
+
+        actual_tiny_th = labels_dispatch.bn_cont_sat_trend_labels(
+            np.array([[1.0], [1.5], [2.0]]), extrema_up, 1e-20, 0.1, engine="numba"
+        )
+        np.testing.assert_allclose(actual_tiny_th, np.array([[1.0], [1.0], [np.nan]]), equal_nan=True)
+
+    @pytest.mark.skipif(not _engine.is_rust_available(), reason="vectorbt-rust is not installed or version-compatible")
+    def test_TRENDLB_zero_denominator_rust_parity(self):
+        cases = [
+            (np.array([[-5.0], [-2.0], [0.0], [3.0], [-1.0]]), 0.1, 0.1, TrendMode.PctChange),
+            (np.array([[-5.0], [-2.0], [0.0], [3.0], [-1.0]]), 0.1, 0.1, TrendMode.PctChangeNorm),
+            (np.array([[-5.0], [-2.0], [0.0], [3.0], [-1.0]]), 0.1, 0.1, TrendMode.BinaryContSat),
+            (np.array([[3.0], [1.0], [0.0]]), 0.1, 1.0, TrendMode.BinaryContSat),
+            (np.array([[3.0], [0.0], [-1.0]]), 0.1, 1.0, TrendMode.BinaryContSat),
+        ]
+        for close, pos_th, neg_th, mode in cases:
+            numba_out = labels_dispatch.trend_labels_apply(close, pos_th, neg_th, mode, engine="numba")
+            rust_out = labels_dispatch.trend_labels_apply(close, pos_th, neg_th, mode, engine="rust")
+            np.testing.assert_allclose(numba_out, rust_out, equal_nan=True)
+
+        extrema_down = np.array([[1], [0], [-1]], dtype=np.int64)
+        for close, neg_th in [
+            (np.array([[3.0], [2.0], [1.0]]), 1.0),
+            (np.array([[2.0], [0.0], [0.0]]), 1.5),
+        ]:
+            numba_out = labels_dispatch.bn_cont_sat_trend_labels(close, extrema_down, 0.1, neg_th, engine="numba")
+            rust_out = labels_dispatch.bn_cont_sat_trend_labels(close, extrema_down, 0.1, neg_th, engine="rust")
+            np.testing.assert_allclose(numba_out, rust_out, equal_nan=True)
+
+        close_zero_target = np.array([[-5.0], [0.0], [0.0], [-3.0]])
+        extrema = np.array([[-1], [0], [1], [-1]], dtype=np.int64)
+        for normalize in (False, True):
+            numba_out = labels_dispatch.pct_trend_labels(close_zero_target, extrema, normalize, engine="numba")
+            rust_out = labels_dispatch.pct_trend_labels(close_zero_target, extrema, normalize, engine="rust")
+            np.testing.assert_allclose(numba_out, rust_out, equal_nan=True)
 
     def test_BOLB(self):
         pd.testing.assert_frame_equal(
