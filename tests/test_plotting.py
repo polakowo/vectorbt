@@ -483,6 +483,57 @@ class TestOHLCVPlot:
         # Subplots should be adjacent (no gap)
         assert fig.layout.yaxis2.domain[1] == pytest.approx(fig.layout.yaxis.domain[0], abs=1e-6)
 
+    @pytest.mark.parametrize(
+        "trace_cls,expected_name",
+        [
+            (go.Candlestick, "Candlestick"),
+            (go.Ohlc, "Ohlc"),
+        ],
+    )
+    def test_ohlcv_plot_trace_class(self, trace_cls, expected_name):
+        """Passing a Plotly trace class as plot_type should use a valid string default name."""
+        fig = ohlcv_df.vbt.ohlcv.plot(plot_type=trace_cls, show_volume=False)
+        assert isinstance(fig, BaseFigure)
+        assert len(fig.data) == 1
+        trace = fig.data[0]
+        assert isinstance(trace, trace_cls)
+        assert trace.name == expected_name
+        np.testing.assert_array_equal(trace.open, ohlcv_df["Open"].values)
+        np.testing.assert_array_equal(trace.high, ohlcv_df["High"].values)
+        np.testing.assert_array_equal(trace.low, ohlcv_df["Low"].values)
+        np.testing.assert_array_equal(trace.close, ohlcv_df["Close"].values)
+
+    def test_ohlcv_plot_trace_class_custom_name(self):
+        """ohlc_kwargs['name'] should override the default trace class name."""
+        fig = ohlcv_df.vbt.ohlcv.plot(
+            plot_type=go.Candlestick,
+            ohlc_kwargs=dict(name="Custom"),
+            show_volume=True,
+        )
+        assert isinstance(fig, BaseFigure)
+        assert len(fig.data) == 2
+        assert isinstance(fig.data[0], go.Candlestick)
+        assert fig.data[0].name == "Custom"
+        assert isinstance(fig.data[1], go.Bar)
+        assert fig.data[1].name == "Volume"
+
+    def test_ohlcv_plot_trace_callable_without_dunder_name(self):
+        """A callable plot_type without __name__ should fall back to str(plot_type)."""
+
+        class TraceFactory:
+            def __call__(self, **kwargs):
+                return go.Candlestick(**kwargs)
+
+            def __str__(self):
+                return "CustomFactory"
+
+        factory = TraceFactory()
+        fig = ohlcv_df.vbt.ohlcv.plot(plot_type=factory, show_volume=False)
+        assert isinstance(fig, BaseFigure)
+        assert len(fig.data) == 1
+        assert isinstance(fig.data[0], go.Candlestick)
+        assert fig.data[0].name == "CustomFactory"
+
 
 class TestOrdersPlot:
     def test_orders_plot_with_close(self):
