@@ -589,7 +589,10 @@ class ArrayWrapper(Configured, PandasIndexer):
             arr = np.asarray(arr)
             checks.assert_ndim(arr, (1, 2))
             if fillna is not None:
-                arr[pd.isnull(arr)] = fillna
+                mask = pd.isnull(arr)
+                if np.any(mask):
+                    arr = arr.copy()
+                    arr[mask] = fillna
             arr = reshape_fns.soft_to_ndim(arr, self.ndim)
             checks.assert_shape_equal(arr, index, axis=(0, 0))
             if arr.ndim == 2:
@@ -661,7 +664,10 @@ class ArrayWrapper(Configured, PandasIndexer):
 
             arr = np.asarray(arr)
             if fillna is not None:
-                arr[pd.isnull(arr)] = fillna
+                mask = pd.isnull(arr)
+                if np.any(mask):
+                    arr = arr.copy()
+                    arr[mask] = fillna
             if arr.ndim == 0:
                 # Scalar per Series/DataFrame
                 return pd.Series(arr, dtype=dtype)[0]

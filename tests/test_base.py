@@ -836,6 +836,70 @@ class TestArrayWrapper:
             pd.DataFrame(np.array([[0, 1, 2], [3, 4, 5]]), index=["x", "y"], columns=["m", "n", "l"]),
         )
 
+    def test_wrap_fillna_no_mutation_and_readonly(self):
+        # wrap: does not mutate caller array in-place and preserves dtype
+        src_1d = np.array([1.0, np.nan, 3.0], dtype=np.float32)
+        out_1d = sr2_wrapper.wrap(src_1d, fillna=0.0)
+        assert np.isnan(src_1d[1])
+        pd.testing.assert_series_equal(
+            out_1d,
+            pd.Series(np.array([1.0, 0.0, 3.0], dtype=np.float32), index=sr2.index, name=sr2.name),
+        )
+
+        # wrap: handles read-only broadcast arrays with and without NaNs
+        ro_2d_nan = np.broadcast_to(np.array([1.0, np.nan, 3.0])[:, None], (3, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap(ro_2d_nan, fillna=0.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [0.0, 0.0, 0.0], [3.0, 3.0, 3.0]], index=df4.index, columns=df4.columns),
+        )
+        ro_2d_clean = np.broadcast_to(np.array([1.0, 2.0, 3.0])[:, None], (3, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap(ro_2d_clean, fillna=0.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]], index=df4.index, columns=df4.columns),
+        )
+
+        # wrap_reduced: 1d writable array is not mutated and preserves dtype
+        red_1d = np.array([1.0, np.nan, 3.0], dtype=np.float32)
+        out_red_1d = df4_wrapper.wrap_reduced(red_1d, fillna=0.0)
+        assert np.isnan(red_1d[1])
+        pd.testing.assert_series_equal(
+            out_red_1d,
+            pd.Series(np.array([1.0, 0.0, 3.0], dtype=np.float32), index=df4.columns),
+        )
+
+        # wrap_reduced: read-only 1d and 2d broadcast arrays (with and without NaNs)
+        ro_red_1d_nan = np.broadcast_to(np.array([np.nan]), (3,))
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_red_1d_nan, fillna=0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df4.columns),
+        )
+        ro_red_1d_clean = np.broadcast_to(np.array([2.0]), (3,))
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_red_1d_clean, fillna=0.0),
+            pd.Series([2.0, 2.0, 2.0], index=df4.columns),
+        )
+        ro_red_2d_nan = np.broadcast_to(np.array([1.0, np.nan])[:, None], (2, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap_reduced(ro_red_2d_nan, name_or_index=["r1", "r2"], fillna=-1.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [-1.0, -1.0, -1.0]], index=["r1", "r2"], columns=df4.columns),
+        )
+
+        # wrap_reduced: 0d writable and read-only arrays
+        src_0d = np.array(np.nan)
+        assert sr2_wrapper.wrap_reduced(src_0d, fillna=0.0) == 0.0
+        assert np.isnan(src_0d)
+        ro_0d = np.array(np.nan)
+        ro_0d.setflags(write=False)
+        assert sr2_wrapper.wrap_reduced(ro_0d, fillna=0.0) == 0.0
+
+        # wrap_reduced: to_index=True default fillna=-1 on read-only array
+        ro_idx = np.array([0.0, np.nan, 2.0])
+        ro_idx.setflags(write=False)
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_idx, to_index=True),
+            pd.Series(["x6", np.nan, "z6"], index=df4.columns),
+        )
+
     def test_grouped_wrapping(self):
         pd.testing.assert_frame_equal(
             df4_grouped_wrapper_co.wrap(np.array([[1, 2], [3, 4], [5, 6]])),
