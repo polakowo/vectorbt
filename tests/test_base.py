@@ -2801,6 +2801,56 @@ class TestCombineFns:
             target2,
         )
 
+    @pytest.mark.parametrize("n", [0, -1])
+    def test_apply_and_concat_one_nb_non_positive_n(self, n):
+        @njit
+        def apply_func_nb(i, x, a):
+            return x + a[i]
+
+        @njit
+        def counting_func_nb(i, x, calls):
+            calls[0] += 1
+            return x + i
+
+        x = np.array([1.0, 2.0])
+        empty_a = np.empty(0, dtype=np.float64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_one_nb(n, apply_func_nb, x, empty_a)
+
+        calls = np.zeros(1, dtype=np.int64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_one_nb(n, counting_func_nb, x, calls)
+        assert calls[0] == 0
+
+    @pytest.mark.parametrize("n", [0, -1])
+    def test_apply_and_concat_multiple_nb_non_positive_n(self, n):
+        @njit
+        def apply_func_nb(i, x, a):
+            return (x, x + a[i])
+
+        @njit
+        def counting_func_nb(i, x, calls):
+            calls[0] += 1
+            return (x, x + i)
+
+        x = np.array([1.0, 2.0])
+        empty_a = np.empty(0, dtype=np.float64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_multiple_nb(n, apply_func_nb, x, empty_a)
+
+        calls = np.zeros(1, dtype=np.int64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_multiple_nb(n, counting_func_nb, x, calls)
+        assert calls[0] == 0
+
+    def test_combine_and_concat_nb_empty_others(self):
+        @njit
+        def combine_func_nb(a, b):
+            return a + b
+
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.combine_and_concat_nb(np.array([1.0, 2.0]), np.empty((0, 2)), combine_func_nb)
+
     def test_combine_multiple(self):
         def combine_func(x, y, a):
             return x + y + a
