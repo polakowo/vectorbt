@@ -1,9 +1,11 @@
 name: Tests
 
 on:
+  push:
+    branches: [master]
   pull_request:
     branches: [master]
-    types: [opened, synchronize, reopened, closed]
+    types: [opened, synchronize, reopened]
   workflow_dispatch:
 
 concurrency:
@@ -12,10 +14,6 @@ concurrency:
 
 jobs:
   test:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.merged == true ||
-      github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
@@ -42,10 +40,6 @@ jobs:
         run: uv run --python .venv --no-sync pytest tests/
 
   rust-engine:
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      github.event.pull_request.merged == true ||
-      github.event.action != 'closed'
     runs-on: ${{ matrix.os }}
     strategy:
       fail-fast: false
