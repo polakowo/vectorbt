@@ -488,7 +488,9 @@ def execute_order_nb(state: ProcessOrderState, order: Order) -> tp.Tuple[Execute
     if order_size_type == SizeType.Percent:
         # Percentage of resources
         percent = abs(order_size)
-        order_size = np.sign(order_size) * np.inf
+        if order_size != 0:
+            # 0 * inf is NaN, so a size of zero stays zero
+            order_size = np.sign(order_size) * np.inf
         order_size_type = SizeType.Amount
 
     if order_size > 0:
