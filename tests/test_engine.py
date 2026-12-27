@@ -122,6 +122,37 @@ class TestEngineResolution:
             with pytest.raises(ValueError, match="non-negative"):
                 function(array, n=-1, engine="rust")
 
+    @pytest.mark.parametrize("method", ["bshift", "fshift"])
+    @pytest.mark.parametrize("n", [-5, -4, -1, 0, 1, 4, 5])
+    @pytest.mark.parametrize("dtype", [np.float32, np.float64])
+    def test_shift_periods_fallback(self, method, n, dtype):
+        frame = pd.DataFrame({"a": [10.0, 20.0, 30.0, 40.0], "b": [1.0, np.nan, 3.0, 4.0]}, dtype=dtype)
+        shift_n = -n if method == "bshift" else n
+        expected = frame.shift(shift_n).astype(np.float64)
+        if n < 0:
+            assert not _engine.array_and_non_neg_int_compatible_with_rust(frame.to_numpy(), "n", n).supported
+        for engine in ("numba", "auto"):
+            res_2d = getattr(dispatch, method)(frame.to_numpy(), n=n, engine=engine)
+            res_1d = getattr(dispatch, method + "_1d")(frame["a"].to_numpy(), n=n, engine=engine)
+            np.testing.assert_array_equal(res_2d, expected.to_numpy())
+            np.testing.assert_array_equal(res_1d, expected["a"].to_numpy())
+            pd.testing.assert_frame_equal(getattr(frame.vbt, method)(n=n, engine=engine), expected)
+
+    @pytest.mark.skipif(not _engine.is_rust_available(), reason="vectorbt-rust is not installed or version-compatible")
+    @pytest.mark.parametrize("method", ["bshift", "fshift"])
+    def test_shift_periods_rust_boundary(self, method):
+        values = np.array([[10.0, 1.0], [20.0, np.nan], [30.0, 3.0]], dtype=np.float64)
+        for n in (0, 3):
+            shift_n = -n if method == "bshift" else n
+            expected = pd.DataFrame(values).shift(shift_n).to_numpy()
+            np.testing.assert_array_equal(getattr(dispatch, method)(values, n=n, engine="rust"), expected)
+            np.testing.assert_array_equal(
+                getattr(dispatch, method + "_1d")(values[:, 0], n=n, engine="rust"), expected[:, 0]
+            )
+        for function, array in ((getattr(dispatch, method), values), (getattr(dispatch, method + "_1d"), values[:, 0])):
+            with pytest.raises(ValueError, match="non-negative"):
+                function(array, n=-1, engine="rust")
+
     def test_array_compatible_with_rust(self):
         assert _engine.array_compatible_with_rust(np.array([1.0, 2.0], dtype=np.float64)).supported
         assert _engine.array_compatible_with_rust(np.asfortranarray(np.ones((2, 3), dtype=np.float64))).supported

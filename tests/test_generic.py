@@ -170,7 +170,7 @@ class TestAccessors:
 
     @pytest.mark.parametrize(
         "test_n",
-        [1, 2, 3, 4, 5],
+        [-6, -5, -2, -1, 0, 1, 2, 3, 4, 5, 6],
     )
     def test_bshift(self, test_n):
         pd.testing.assert_series_equal(df["a"].vbt.bshift(test_n), df["a"].shift(-test_n))
@@ -183,7 +183,7 @@ class TestAccessors:
 
     @pytest.mark.parametrize(
         "test_n",
-        [1, 2, 3, 4, 5],
+        [-6, -5, -2, -1, 0, 1, 2, 3, 4, 5, 6],
     )
     def test_fshift(self, test_n):
         pd.testing.assert_series_equal(df["a"].vbt.fshift(test_n), df["a"].shift(test_n))
@@ -193,6 +193,48 @@ class TestAccessors:
         pd.testing.assert_series_equal(
             pd.Series([True, True, True]).vbt.fshift(1, fill_value=False), pd.Series([False, True, True])
         )
+
+    @pytest.mark.parametrize("method", ["bshift", "fshift"])
+    @pytest.mark.parametrize("dtype,fill_value", [(np.float64, np.nan), (np.int64, -1), (np.bool_, False)])
+    def test_shift_bounds(self, method, dtype, fill_value):
+        kernel_1d = getattr(nb, f"{method}_1d_nb")
+        kernel_2d = getattr(nb, f"{method}_nb")
+        py_1d = getattr(kernel_1d, "py_func", kernel_1d)
+        py_2d = getattr(kernel_2d, "py_func", kernel_2d)
+        checked_1d = njit(boundscheck=True)(py_1d)
+
+        base_2d = np.array([[10, 1], [20, 0], [30, 1], [40, 0]], dtype=dtype)
+        for length in (0, 1, 4):
+            arr_1d = base_2d[:length, 0]
+            for n in (np.iinfo(np.int64).min, -5, -4, -1, 0, 1, 4, 5, np.iinfo(np.int64).max):
+                expected = np.full(length, fill_value, dtype=np.promote_types(dtype, np.array(fill_value).dtype))
+                for i in range(length):
+                    src = i + n if method == "bshift" else i - n
+                    if 0 <= src < length:
+                        expected[i] = arr_1d[src]
+                for res_1d in (
+                    kernel_1d(arr_1d, n, fill_value),
+                    py_1d(arr_1d, n, fill_value),
+                    checked_1d(arr_1d, n, fill_value),
+                ):
+                    np.testing.assert_array_equal(res_1d, expected)
+                    assert res_1d.dtype == expected.dtype
+
+        for shape in ((4, 2), (0, 2), (2, 0), (0, 0)):
+            for order in ("C", "F"):
+                sub_2d = base_2d[: shape[0], : shape[1]]
+                arr_2d = np.asfortranarray(sub_2d) if order == "F" else np.ascontiguousarray(sub_2d)
+                for n in (np.iinfo(np.int64).min, -5, -1, 0, 1, 5, np.iinfo(np.int64).max):
+                    expected_2d = np.full(
+                        shape, fill_value, dtype=np.promote_types(dtype, np.array(fill_value).dtype)
+                    )
+                    for i in range(shape[0]):
+                        src = i + n if method == "bshift" else i - n
+                        if 0 <= src < shape[0]:
+                            expected_2d[i, :] = arr_2d[src, :]
+                    for res_2d in (kernel_2d(arr_2d, n, fill_value), py_2d(arr_2d, n, fill_value)):
+                        np.testing.assert_array_equal(res_2d, expected_2d)
+                        assert res_2d.dtype == expected_2d.dtype
 
     def test_diff(self):
         pd.testing.assert_series_equal(df["a"].vbt.diff(), df["a"].diff())
