@@ -1506,6 +1506,30 @@ class TestAlpacaData:
         assert close.index[-1] == pd.Timestamp("2024-01-04 05:00", tz="UTC")
         np.testing.assert_array_equal(close.values, [[2.0, 2.0], [3.0, 3.0], [4.0, 4.0]])
 
+    @pytest.mark.parametrize(
+        "symbol, client_name, method_name",
+        [
+            ("AAPL", "StockHistoricalDataClient", "get_stock_bars"),
+            ("BTC/USD", "CryptoHistoricalDataClient", "get_crypto_bars"),
+        ],
+    )
+    def test_download_limit(self, monkeypatch, symbol, client_name, method_name):
+        pytest.importorskip("alpaca.data")
+        from alpaca.data import historical
+        from alpaca.data.models import BarSet
+
+        index = pd.date_range("2024-01-01", periods=501, tz="UTC")
+
+        def get_bars(client, request):
+            # alpaca-py fetches page after page, but stops after `limit` bars in total
+            bars = [dict(t=t.isoformat(), o=1, h=1, l=1, c=1, v=1, n=1, vw=1) for t in index[: request.limit]]
+            return BarSet({request.symbol_or_symbols: bars})
+
+        monkeypatch.setattr(getattr(historical, client_name), method_name, get_bars)
+        kwargs = dict(start="2024-01-01", end="2026-01-01", api_key="test", secret_key="test")
+        assert len(vbt.AlpacaData.download(symbol, **kwargs).get()) == 501
+        assert len(vbt.AlpacaData.download(symbol, limit=10, **kwargs).get()) == 10
+
 
 # ############# updater.py ############# #
 

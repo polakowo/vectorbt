@@ -836,7 +836,7 @@ class AlpacaData(Data):
         start: tp.DatetimeLike = 0,
         end: tp.DatetimeLike = "now UTC",
         adjustment: tp.Optional[str] = "all",
-        limit: int = 500,
+        limit: tp.Optional[int] = None,
         feed: tp.Optional[str] = None,
         **kwargs,
     ) -> tp.Frame:
@@ -861,7 +861,9 @@ class AlpacaData(Data):
             adjustment (str): Specifies the corporate action adjustment for the stocks.
 
                 Allowed are `raw`, `split`, `dividend` or `all`.
-            limit (int): The maximum number of returned items.
+            limit (int): The maximum total number of returned items.
+
+                If None, returns all items between `start` and `end`.
             feed (str): The feed to pull market data from.
 
                 This is either "iex", "otc", or "sip". Feeds "sip" and "otc" are only available to
