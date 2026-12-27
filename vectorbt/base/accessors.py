@@ -517,6 +517,8 @@ class BaseAccessor(Wrapping):
         if broadcast_kwargs is None:
             broadcast_kwargs = {}
         broadcasted = reshape_fns.broadcast(*objs, **broadcast_kwargs)
+        if len(objs) == 1:
+            broadcasted = (broadcasted,)
         broadcasted = tuple(map(reshape_fns.to_2d, broadcasted))
         out = pd.concat(broadcasted, axis=1, keys=keys)
         if not isinstance(out.columns, pd.MultiIndex) and np.all(out.columns == 0):
