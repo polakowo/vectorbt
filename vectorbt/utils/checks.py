@@ -323,11 +323,13 @@ def is_deep_equal(arg1: tp.Any, arg2: tp.Any, check_exact: bool = False, **kwarg
                 _check_array(np.testing.assert_allclose)
         else:
             if isinstance(arg1, (tuple, list)):
+                safe_assert(len(arg1) == len(arg2))
                 for i in range(len(arg1)):
-                    safe_assert(is_deep_equal(arg1[i], arg2[i], **kwargs))
+                    safe_assert(is_deep_equal(arg1[i], arg2[i], check_exact=check_exact, **kwargs))
             elif isinstance(arg1, dict):
+                safe_assert(arg1.keys() == arg2.keys())
                 for k in arg1.keys():
-                    safe_assert(is_deep_equal(arg1[k], arg2[k], **kwargs))
+                    safe_assert(is_deep_equal(arg1[k], arg2[k], check_exact=check_exact, **kwargs))
             else:
                 try:
                     if arg1 == arg2:
