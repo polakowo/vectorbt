@@ -2467,6 +2467,22 @@ class TestDatetime:
             _time(12, 0, 0, tzinfo=datetime_.get_local_tz()), _timezone(_timedelta(hours=2))
         )
 
+        ny_tz = pytz.timezone("America/New_York")
+        res_ny = datetime_.naive_to_tzaware_time(_time(12, 0, 0), ny_tz)
+        expected_ny = datetime_.convert_tzaware_time(_time(12, 0, 0, tzinfo=datetime_.get_local_tz()), ny_tz)
+        assert res_ny == expected_ny
+        assert res_ny.tzinfo == expected_ny.tzinfo
+        assert res_ny.tzinfo != ny_tz
+        today = _datetime.today()
+        assert _datetime.combine(today, res_ny).utcoffset() == _datetime.combine(today, expected_ny).utcoffset()
+        assert _datetime.combine(today, res_ny).tzname() in ("EST", "EDT")
+
+        res_none = datetime_.naive_to_tzaware_time(_time(12, 0, 0), None)
+        expected_none = datetime_.convert_tzaware_time(_time(12, 0, 0, tzinfo=datetime_.get_local_tz()), None)
+        assert res_none.tzinfo is not None
+        assert res_none == expected_none
+        assert res_none.tzinfo == datetime_.get_local_tz()
+
     def test_convert_naive_time(self):
         assert datetime_.convert_naive_time(
             _time(12, 0, 0), _timezone(_timedelta(hours=2))
