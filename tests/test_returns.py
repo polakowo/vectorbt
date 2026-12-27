@@ -853,6 +853,36 @@ class TestAccessors:
             out = vbt.returns.dispatch.sharpe_ratio(arr, 252.0, 0.0, 1, engine=test_engine)
             assert np.isnan(out).all(), (order, test_engine, out)
 
+    def test_information_ratio_constant_active_returns(self, test_engine):
+        # Same rounding as in test_sharpe_ratio_constant_returns: the std of a constant series
+        # is not always exactly zero, which used to give a ratio around 1e15
+        const_rets = pd.DataFrame(
+            {"pos": [0.001] * 252, "neg": [-0.001] * 252, "pos_nan": [0.001] * 251 + [np.nan]},
+            index=pd.date_range("2024-01-01", periods=252, freq="D"),
+        )
+        benchmark_rets = const_rets * 0.0
+        pd.testing.assert_series_equal(
+            const_rets.vbt.returns(freq="1D").information_ratio(benchmark_rets, engine=test_engine),
+            pd.Series([np.inf, -np.inf, np.inf], index=const_rets.columns, name="information_ratio"),
+        )
+        np.testing.assert_array_equal(
+            const_rets["pos"]
+            .vbt.returns(freq="1D")
+            .rolling_information_ratio(benchmark_rets["pos"], window=10, engine=test_engine)
+            .values[9:],
+            np.full(243, np.inf),
+        )
+
+        # Both layouts; constant +/-inf columns have a NaN std and must stay NaN
+        inf_arr = np.column_stack([np.full(32, np.inf), np.full(32, -np.inf)])
+        for order in ("C", "F"):
+            arr = np.array(const_rets.values, order=order, copy=True)
+            out = vbt.returns.dispatch.information_ratio(arr, np.zeros_like(arr), 1, engine=test_engine)
+            np.testing.assert_array_equal(out, np.array([np.inf, -np.inf, np.inf]))
+            arr = np.array(inf_arr, order=order, copy=True)
+            out = vbt.returns.dispatch.information_ratio(arr, np.zeros_like(arr), 1, engine=test_engine)
+            assert np.isnan(out).all(), (order, test_engine, out)
+
     def test_deflated_sharpe_ratio(self):
         pd.testing.assert_series_equal(
             rets.vbt.returns.deflated_sharpe_ratio(risk_free=0.01),
