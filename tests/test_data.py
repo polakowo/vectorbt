@@ -1304,6 +1304,143 @@ class TestData:
 
 # ############# custom.py ############# #
 
+
+class TestGBMData:
+    @pytest.mark.parametrize("I", [1, 3])
+    def test_update_continues_from_second_to_last(self, I):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            S0=50.0,
+            I=I,
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", seed=7)
+        expected_tail = vbt.GBMData.download_symbol(
+            "GBM",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=data.get().iloc[-2],
+            I=I,
+            seed=7,
+        )
+        expected = pd.concat((data.get().iloc[:-1], expected_tail))
+        expected.index.freq = "D"
+        if I == 1:
+            pd.testing.assert_series_equal(updated.get(), expected)
+        else:
+            pd.testing.assert_frame_equal(updated.get(), expected)
+
+    def test_update_s0_override(self):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", S0=200.0, seed=7)
+        expected_tail = vbt.GBMData.download_symbol(
+            "GBM",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        expected = pd.concat((data.get().iloc[:-1], expected_tail))
+        expected.index.freq = "D"
+        pd.testing.assert_series_equal(updated.get(), expected)
+        assert "S0" not in data.download_kwargs
+
+    def test_update_s0_override_symbol_dict(self):
+        data = vbt.GBMData.download(
+            ["A", "B"],
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", S0=vbt.symbol_dict({"A": 200.0}), seed=7)
+        expected_a_tail = vbt.GBMData.download_symbol(
+            "A",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        expected_b_tail = vbt.GBMData.download_symbol(
+            "B",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=data.data["B"].iloc[-2],
+            seed=7,
+        )
+        expected_a = pd.concat((data.data["A"].iloc[:-1], expected_a_tail))
+        expected_a.index.freq = "D"
+        expected_b = pd.concat((data.data["B"].iloc[:-1], expected_b_tail))
+        expected_b.index.freq = "D"
+        pd.testing.assert_series_equal(updated.data["A"], expected_a)
+        pd.testing.assert_series_equal(updated.data["B"], expected_b)
+
+    @pytest.mark.parametrize("download_kwargs", [{}, {"S0": 50.0}])
+    def test_update_single_row(self, download_kwargs):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-01 UTC",
+            freq="1D",
+            seed=42,
+            **download_kwargs,
+        )
+        updated = data.update(end="2021-01-03 UTC", seed=42)
+        expected = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            seed=42,
+            **download_kwargs,
+        )
+        pd.testing.assert_series_equal(updated.get(), expected.get())
+
+        overridden = data.update(end="2021-01-03 UTC", S0=200.0, seed=7)
+        expected_overridden = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        pd.testing.assert_series_equal(overridden.get(), expected_overridden.get())
+
+    def test_update_empty(self):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            S0=50.0,
+            seed=42,
+        ).iloc[:0]
+        updated = data.update(end="2021-01-03 UTC", seed=42)
+        expected = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            S0=50.0,
+            seed=42,
+        )
+        pd.testing.assert_series_equal(updated.get(), expected.get())
+
+
 binance_end = pd.Timestamp("2021-01-02", tz="UTC")
 binance_start_ms = 1609459200000  # 2021-01-01 00:00 UTC
 
