@@ -1253,17 +1253,21 @@ def rolling_matrix_apply_nb(
 ) -> tp.Array2d:
     """`rolling_apply_nb` with `apply_func_nb` being applied on all columns at once.
 
+    `minp` counts rows without NaNs across all columns in the current window.
+    Once met, the callback receives the full window, including incomplete rows.
+
     `apply_func_nb` should accept index of the row, the 2-dim array, and `*args`.
     Should return a single value or an array of shape `a.shape[1]`."""
     if minp is None:
         minp = window
     out = np.empty_like(a, dtype=np.float64)
     nancnt_arr = np.empty((a.shape[0],), dtype=np.int64)
+    nancnt = 0
     for i in range(a.shape[0]):
-        nancnt = 0
         for col in range(a.shape[1]):
             if np.isnan(a[i, col]):
-                nancnt = nancnt + 1
+                nancnt += 1
+                break
         nancnt_arr[i] = nancnt
         if i < window:
             valid_cnt = i + 1 - nancnt

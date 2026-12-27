@@ -528,7 +528,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
             2020-01-05  4.0  2.0  2.000000
 
             >>> mean_matrix_nb = njit(lambda i, a: np.nanmean(a))
-            >>> df.vbt.rolling_apply(3, mean_matrix_nb, on_matrix=True)
+            >>> df.vbt.rolling_apply(3, mean_matrix_nb, minp=1, on_matrix=True)
                                a         b         c
             2020-01-01  2.333333  2.333333  2.333333
             2020-01-02  2.500000  2.500000  2.500000
