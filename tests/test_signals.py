@@ -2384,6 +2384,38 @@ class TestAccessors:
             ),
         )
 
+        # Broadcast reset_by to a wider shape
+        sr_rb = pd.Series([True, True, False, True])
+        rb = pd.DataFrame({"a": [False, True, False, False], "b": [False, False, False, False]})
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.first(reset_by=rb),
+            pd.DataFrame({"a": [True, True, False, True], "b": [True, False, False, True]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.nth(1, reset_by=rb),
+            pd.DataFrame({"a": [False, False, False, False], "b": [False, True, False, False]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.from_nth(1, reset_by=rb),
+            pd.DataFrame({"a": [False, False, False, False], "b": [False, True, False, False]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.first(reset_by=rb, allow_gaps=True),
+            pd.DataFrame({"a": [True, True, False, False], "b": [True, False, False, False]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.nth(1, reset_by=rb, allow_gaps=True),
+            pd.DataFrame({"a": [False, False, False, True], "b": [False, True, False, False]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.from_nth(1, reset_by=rb, allow_gaps=True),
+            pd.DataFrame({"a": [False, False, False, True], "b": [False, True, False, True]}),
+        )
+        pd.testing.assert_frame_equal(
+            sr_rb.vbt.signals.first(reset_by=rb, wrap_kwargs={"dtype": np.int64}),
+            pd.DataFrame({"a": [1, 1, 0, 1], "b": [1, 0, 0, 1]}, dtype=np.int64),
+        )
+
     def test_pos_rank_mapped(self):
         mask2 = pd.DataFrame(
             [[True, False, False], [True, True, False], [False, True, True], [True, False, True], [False, True, False]],

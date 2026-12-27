@@ -1492,8 +1492,10 @@ class SignalsAccessor(GenericAccessor):
     ) -> tp.SeriesFrame:
         """Select signals that satisfy the condition `pos_rank == 0`."""
         engine = engine if engine is not None else self.engine
-        pos_rank = self.pos_rank(engine=engine, **kwargs).values
-        return self.wrapper.wrap(pos_rank == 0, group_by=False, **merge_dicts({}, wrap_kwargs))
+        pos_rank = self.pos_rank(engine=engine, **kwargs)
+        return ArrayWrapper.from_obj(pos_rank).wrap(
+            pos_rank.values == 0, group_by=False, **merge_dicts({}, wrap_kwargs)
+        )
 
     def nth(
         self,
@@ -1504,8 +1506,10 @@ class SignalsAccessor(GenericAccessor):
     ) -> tp.SeriesFrame:
         """Select signals that satisfy the condition `pos_rank == n`."""
         engine = engine if engine is not None else self.engine
-        pos_rank = self.pos_rank(engine=engine, **kwargs).values
-        return self.wrapper.wrap(pos_rank == n, group_by=False, **merge_dicts({}, wrap_kwargs))
+        pos_rank = self.pos_rank(engine=engine, **kwargs)
+        return ArrayWrapper.from_obj(pos_rank).wrap(
+            pos_rank.values == n, group_by=False, **merge_dicts({}, wrap_kwargs)
+        )
 
     def from_nth(
         self,
@@ -1516,8 +1520,10 @@ class SignalsAccessor(GenericAccessor):
     ) -> tp.SeriesFrame:
         """Select signals that satisfy the condition `pos_rank >= n`."""
         engine = engine if engine is not None else self.engine
-        pos_rank = self.pos_rank(engine=engine, **kwargs).values
-        return self.wrapper.wrap(pos_rank >= n, group_by=False, **merge_dicts({}, wrap_kwargs))
+        pos_rank = self.pos_rank(engine=engine, **kwargs)
+        return ArrayWrapper.from_obj(pos_rank).wrap(
+            pos_rank.values >= n, group_by=False, **merge_dicts({}, wrap_kwargs)
+        )
 
     def pos_rank_mapped(self, group_by: tp.GroupByLike = None, **kwargs) -> MappedArray:
         """Get a mapped array of signal position ranks.
