@@ -478,7 +478,8 @@ def _stack_expand_mapped_nb(mapped_arr, col_map, fill_value):
     def impl(mapped_arr, col_map, fill_value):
         col_idxs, col_lens = col_map
         col_start_idxs = np.cumsum(col_lens) - col_lens
-        out = np.full((np.max(col_lens), col_lens.shape[0]), fill_value, dtype=dtype)
+        max_len = np.max(col_lens) if col_lens.shape[0] > 0 else 0
+        out = np.full((max_len, col_lens.shape[0]), fill_value, dtype=dtype)
 
         for col in range(col_lens.shape[0]):
             col_len = col_lens[col]

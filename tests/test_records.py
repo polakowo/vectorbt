@@ -9,6 +9,7 @@ import vectorbt as vbt
 from tests.utils import record_arrays_close
 from vectorbt.generic.enums import range_dt, drawdown_dt
 from vectorbt.portfolio.enums import order_dt, trade_dt, log_dt
+from vectorbt.records import dispatch as records_dispatch, nb as records_nb
 
 day_dt = np.timedelta64(86400000000000)
 
@@ -287,6 +288,50 @@ class TestMappedArray:
                 columns=pd.Index(["g1", "g2"], dtype="object"),
             ),
         )
+
+    def test_stack_expand_mapped_empty_cols(self, test_engine):
+        empty_vals = np.array([], dtype=np.float64)
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        out = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine=test_engine)
+        assert out.shape == (0, 0)
+        assert out.dtype == np.float64
+
+        zero_len_cm = (np.array([], dtype=np.int64), np.array([0, 0], dtype=np.int64))
+        out_zero_len = records_dispatch.stack_expand_mapped(empty_vals, zero_len_cm, np.nan, engine=test_engine)
+        assert out_zero_len.shape == (0, 2)
+        assert out_zero_len.dtype == np.float64
+
+        empty_wrapper = vbt.ArrayWrapper(index=["x", "y"], columns=[], ndim=2)
+        empty_ma = vbt.MappedArray(
+            empty_wrapper,
+            empty_vals,
+            np.array([], dtype=np.int64),
+            idx_arr=np.array([], dtype=np.int64),
+        )
+        df = empty_ma.to_pd(ignore_index=True, engine=test_engine)
+        pd.testing.assert_frame_equal(
+            df,
+            pd.DataFrame(np.empty((0, 0), dtype=np.float64), index=np.arange(0), columns=empty_wrapper.columns),
+        )
+
+    def test_stack_expand_mapped_empty_cols_dtype_promotion(self):
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        out_int = records_nb.stack_expand_mapped_nb(np.array([], dtype=np.int64), empty_cm, 0)
+        assert out_int.shape == (0, 0)
+        assert out_int.dtype == np.int64
+
+        out_float = records_nb.stack_expand_mapped_nb(np.array([], dtype=np.int64), empty_cm, np.nan)
+        assert out_float.shape == (0, 0)
+        assert out_float.dtype == np.float64
+
+    def test_stack_expand_mapped_empty_cols_rust_parity(self):
+        empty_vals = np.array([], dtype=np.float64)
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        res_nb = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine="numba")
+        res_rs = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine="rust")
+        assert res_nb.shape == res_rs.shape == (0, 0)
+        assert res_nb.dtype == res_rs.dtype == np.float64
+        np.testing.assert_array_equal(res_nb, res_rs)
 
     def test_apply(self):
         @njit
