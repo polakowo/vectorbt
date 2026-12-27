@@ -959,6 +959,63 @@ class TestWrapping:
         with pytest.raises(Exception):
             df4_grouped_wrapping.select_one()
 
+    def test_select_one_from_obj(self):
+        pd.testing.assert_series_equal(array_wrapper.Wrapping.select_one_from_obj(sr2, sr2_wrapper), sr2)
+        with pytest.raises(TypeError, match="already contains one column"):
+            array_wrapper.Wrapping.select_one_from_obj(sr2, sr2_wrapper, column=0)
+
+        with pytest.raises(TypeError, match="Only one column is allowed"):
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper)
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper, column="a6"), df4["a6"]
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper, column=0), df4.iloc[:, 0]
+        )
+
+        df4_grouped_obj = df4_grouped_wrapper.wrap(np.array([[1, 2], [3, 4], [5, 6]]))
+        with pytest.raises(TypeError, match="Only one group is allowed"):
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper)
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper, column="g1"),
+            df4_grouped_obj["g1"],
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper, column=0),
+            df4_grouped_obj.iloc[:, 0],
+        )
+
+        # 2D wrapper grouped into 1 group (ndim=2, grouped_ndim=1)
+        single_group_wrapper = df4_wrapper.regroup(True)
+        single_group_obj = single_group_wrapper.wrap(np.array([10, 20, 30]))
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper), single_group_obj
+        )
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper, column=0)
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper, column="group")
+
+        # 1D wrapper grouped into 1 group (ndim=1, grouped_ndim=1)
+        sr2_grouped_obj = sr2_grouped_wrapper.wrap(np.array([1, 2, 3]))
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_obj, sr2_grouped_wrapper), sr2_grouped_obj
+        )
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_obj, sr2_grouped_wrapper, column=0)
+
+        # 1D wrapper with 2D grouped_ndim (ndim=1, grouped_ndim=2)
+        sr2_grouped_2d_wrapper = array_wrapper.ArrayWrapper.from_obj(sr2, group_by=True, grouped_ndim=2)
+        sr2_grouped_2d_obj = pd.DataFrame([[1], [2], [3]], index=sr2.index, columns=["group"])
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_2d_obj, sr2_grouped_2d_wrapper, column="group"),
+            sr2_grouped_2d_obj["group"],
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_2d_obj, sr2_grouped_2d_wrapper, column=0),
+            sr2_grouped_2d_obj.iloc[:, 0],
+        )
+
 
 # ############# index_fns.py ############# #
 

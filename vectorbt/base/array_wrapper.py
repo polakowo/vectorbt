@@ -851,9 +851,9 @@ class Wrapping(Configured, PandasIndexer, AttrResolver):
 
         `column` can be a label-based position as well as an integer position (if label fails)."""
         if column is not None:
-            if wrapper.ndim == 1:
-                raise TypeError("This object already contains one column of data")
             if wrapper.grouper.is_grouped():
+                if wrapper.grouped_ndim == 1:
+                    raise TypeError("This object already contains one group of data")
                 if column not in wrapper.get_columns():
                     if isinstance(column, int):
                         if isinstance(obj, pd.DataFrame):
@@ -861,6 +861,8 @@ class Wrapping(Configured, PandasIndexer, AttrResolver):
                         return obj.iloc[column]
                     raise KeyError(f"Group '{column}' not found")
             else:
+                if wrapper.ndim == 1:
+                    raise TypeError("This object already contains one column of data")
                 if column not in wrapper.columns:
                     if isinstance(column, int):
                         if isinstance(obj, pd.DataFrame):
