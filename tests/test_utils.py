@@ -2675,6 +2675,73 @@ class TestScheduleManager:
         assert job.at_time == _time(0, 0, 17)
         assert job.start_day is None
 
+    def test_every_timedelta(self):
+        manager = schedule_.ScheduleManager()
+
+        job = manager.every(_timedelta(seconds=5)).do(lambda: None)
+        assert job.interval == 5
+        assert isinstance(job.interval, int)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(milliseconds=500)).do(lambda: None)
+        assert job.interval == pytest.approx(0.5)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(minutes=2)).do(lambda: None)
+        assert job.interval == 120
+        assert isinstance(job.interval, int)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(minutes=2), "minutes").do(lambda: None)
+        assert job.interval == 2
+        assert isinstance(job.interval, int)
+        assert job.unit == "minutes"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(seconds=90), "minutes").do(lambda: None)
+        assert job.interval == pytest.approx(1.5)
+        assert job.unit == "minutes"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(days=2), "10:30").do(lambda: None)
+        assert job.interval == 2
+        assert isinstance(job.interval, int)
+        assert job.unit == "days"
+        assert job.at_time == _time(10, 30)
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(weeks=1), "monday").do(lambda: None)
+        assert job.interval == 1
+        assert isinstance(job.interval, int)
+        assert job.unit == "weeks"
+        assert job.start_day == "monday"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(seconds=5), to=10).do(lambda: None)
+        assert job.interval == 5
+        assert job.latest == 10
+        assert job.next_run is not None
+
+        with pytest.raises(ValueError, match="positive"):
+            manager.every(_timedelta(0))
+        with pytest.raises(ValueError, match="positive"):
+            manager.every(_timedelta(seconds=-5))
+
+    def test_every_tags(self):
+        manager = schedule_.ScheduleManager()
+
+        assert manager.every(1, "second", tags=["t1", "t2"]).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags=("t1", "t2")).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags={"t1", "t2"}).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags=(t for t in ["t1", "t2"])).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags="t1").do(lambda: None).tags == {"t1"}
+        assert manager.every(1, "second", tags=b"t1").do(lambda: None).tags == {b"t1"}
+        assert manager.every(1, "second", tags=42).do(lambda: None).tags == {42}
+        assert manager.every(1, "second", tags=[]).do(lambda: None).tags == set()
+
     def test_start(self):
         kwargs = dict(call_count=0)
 
