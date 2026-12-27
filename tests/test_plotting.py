@@ -1266,6 +1266,11 @@ class TestPortfolioPlotSmoke:
         assert isinstance(nt["Benchmark"], go.Scatter)
         assert len(nt["Benchmark"].y) == len(index_5)
 
+    def test_cum_returns_benchmark_array(self):
+        benchmark = np.array([0.01, -0.03, 0.04, -0.02, 0.01])
+        fig = pf_grouped.plot_cum_returns(column="first", benchmark_rets=benchmark)
+        np.testing.assert_allclose(named_traces(fig)["Benchmark"].y, np.cumprod(1 + benchmark))
+
     def test_smoke_plot_drawdowns(self):
         self._assert_fig(
             pf_multi.plot_drawdowns(column="a"),
