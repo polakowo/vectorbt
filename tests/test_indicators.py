@@ -884,6 +884,50 @@ class TestFactory:
             target,
         )
 
+        # 1D Series input with per_column=True and provided in-place output
+        def apply_func_partial(ts, in_out, p):
+            in_out[0, 0] = p
+            return ts * p
+
+        @njit
+        def apply_func_partial_nb(ts, in_out, p):
+            in_out[0, 0] = p
+            return ts * p
+
+        def apply_func_1d(ts, in_out, p):
+            in_out[0] = p
+            return ts * p
+
+        @njit
+        def apply_func_1d_nb(ts, in_out, p):
+            in_out[0] = p
+            return ts * p
+
+        target_1d = pd.Series(np.array([2, -1, -1, -1, -1]), index=ts.index, name=(2, "a"))
+        in_out_1d_arr = np.full(ts["a"].shape, -1, dtype=int)
+        in_out_1d_sr = pd.Series(np.full(ts["a"].shape, -1, dtype=int), index=ts.index, name="a")
+        for in_out_val in [-1, in_out_1d_arr, in_out_1d_sr]:
+            pd.testing.assert_series_equal(
+                F.from_apply_func(apply_func_partial).run(ts["a"], 2, in_out=in_out_val, per_column=True).in_out,
+                target_1d,
+            )
+            pd.testing.assert_series_equal(
+                F.from_apply_func(apply_func_partial_nb, numba_loop=True)
+                .run(ts["a"], 2, in_out=in_out_val, per_column=True)
+                .in_out,
+                target_1d,
+            )
+        pd.testing.assert_series_equal(
+            F.from_apply_func(apply_func_1d, to_2d=False).run(ts["a"], 2, in_out=-1, per_column=True).in_out,
+            target_1d,
+        )
+        pd.testing.assert_series_equal(
+            F.from_apply_func(apply_func_1d_nb, to_2d=False, numba_loop=True)
+            .run(ts["a"], 2, in_out=-1, per_column=True)
+            .in_out,
+            target_1d,
+        )
+
     def test_no_outputs(self):
         F = vbt.IndicatorFactory(param_names=["p"], in_output_names=["in_out"])
 
