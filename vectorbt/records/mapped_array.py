@@ -1058,12 +1058,12 @@ class MappedArray(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=Meta
                     missing_keys.append(x)
             value_counts = np.vstack((value_counts, np.full((len(missing_keys), value_counts.shape[1]), 0)))
             mapped_uniques = np.concatenate((mapped_uniques, np.array(missing_keys)))
-        nan_mask = np.isnan(mapped_uniques)
+        nan_mask = pd.isnull(mapped_uniques)
         if dropna:
             value_counts = value_counts[~nan_mask]
             mapped_uniques = mapped_uniques[~nan_mask]
         if sort_uniques:
-            new_indices = mapped_uniques.argsort(kind="stable")
+            new_indices = pd.Series(mapped_uniques).sort_values(kind="stable").index.values
             value_counts = value_counts[new_indices]
             mapped_uniques = mapped_uniques[new_indices]
         value_counts_sum = value_counts.sum(axis=1)
