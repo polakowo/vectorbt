@@ -1468,6 +1468,22 @@ class TestReshapeFns:
         pd.testing.assert_frame_equal(reshape_fns.to_2d(df2), df2)
         np.testing.assert_array_equal(reshape_fns.to_2d(df2, raw=True), df2.values)
 
+    def test_to_dict(self):
+        assert reshape_fns.to_dict(a2) == {0: 1, 1: 2, 2: 3}
+        assert reshape_fns.to_dict(sr2) == {"x2": 1, "y2": 2, "z2": 3}
+        assert sr2.vbt.to_dict() == {"x2": 1, "y2": 2, "z2": 3}
+        assert reshape_fns.to_dict(sr2, orient="index_series") == {"x2": 1, "y2": 2, "z2": 3}
+        assert reshape_fns.to_dict(pd.Series([], dtype=float)) == {}
+        assert reshape_fns.to_dict(a5) == pd.DataFrame(a5).to_dict(orient="dict")
+        assert reshape_fns.to_dict(df4) == df4.to_dict(orient="dict")
+        assert df4.vbt.to_dict() == df4.to_dict(orient="dict")
+        assert reshape_fns.to_dict(df4, orient="list") == df4.to_dict(orient="list")
+        assert df4.vbt.to_dict(orient="index") == df4.to_dict(orient="index")
+        index_series_dict = reshape_fns.to_dict(df4, orient="index_series")
+        assert list(index_series_dict.keys()) == list(df4.index)
+        for k, v in index_series_dict.items():
+            pd.testing.assert_series_equal(v, df4.loc[k])
+
     def test_repeat_axis0(self):
         target = np.array([1, 1, 1, 2, 2, 2, 3, 3, 3])
         np.testing.assert_array_equal(reshape_fns.repeat(0, 3, axis=0), np.full(3, 0))
