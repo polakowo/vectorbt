@@ -1744,6 +1744,8 @@ def run_pipeline(
             if not per_column:
                 # One per parameter combination
                 in_output_wide = reshape_fns.tile(in_output_wide, n_unique_param_values, axis=1)
+            else:
+                in_output_wide = reshape_fns.to_2d(in_output_wide)
             j += 1
         else:
             # This in-place output hasn't been provided, so create empty
