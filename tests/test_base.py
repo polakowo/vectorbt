@@ -2518,6 +2518,49 @@ class TestReshapeFns:
             ),
         )
 
+    def test_unstack_to_df_single_row(self):
+        # Single-row DataFrame with single-level row index and unsorted MultiIndex columns
+        cols = pd.MultiIndex.from_product([["row2", "row1"], ["b", "a"]], names=["row", "column"])
+        df_single_row = pd.DataFrame([[10.0, 20.0, 30.0, 40.0]], index=pd.Index(["t0"], name="time"), columns=cols)
+        expected = pd.DataFrame(
+            [[10.0, 20.0], [30.0, 40.0]],
+            index=pd.Index(["row2", "row1"], name="row"),
+            columns=pd.Index(["b", "a"], name="column"),
+        )
+        pd.testing.assert_frame_equal(reshape_fns.unstack_to_df(df_single_row), expected)
+        pd.testing.assert_frame_equal(df_single_row.vbt.unstack_to_df(), expected)
+
+        # Single-row DataFrame with MultiIndex row index must still unstack its MultiIndex columns
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df5.iloc[[0]]),
+            reshape_fns.unstack_to_df(df5.iloc[0]),
+        )
+
+        # 1x1 DataFrame with MultiIndex on both axes uses columns (matching get_multiindex_series)
+        df_1x1 = pd.DataFrame(
+            [[42.0]],
+            index=pd.MultiIndex.from_tuples([("r1", "r2")], names=["i1", "i2"]),
+            columns=pd.MultiIndex.from_tuples([("c1", "c2")], names=["l1", "l2"]),
+        )
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df_1x1),
+            pd.DataFrame(
+                [[42.0]],
+                index=pd.Index(["c1"], name="l1"),
+                columns=pd.Index(["c2"], name="l2"),
+            ),
+        )
+
+        # Single-row DataFrame with 3-level MultiIndex columns and explicit levels
+        cols_3 = pd.MultiIndex.from_arrays(
+            [[1, 1, 2, 2], [3, 4, 3, 4], ["a", "b", "c", "d"]], names=["x", "y", "z"]
+        )
+        df_3 = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], index=["row0"], columns=cols_3)
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df_3, index_levels=(0, 1), column_levels=2),
+            reshape_fns.unstack_to_df(df_3.iloc[0], index_levels=(0, 1), column_levels=2),
+        )
+
     @pytest.mark.parametrize(
         "test_inputs",
         [(0, a1, a2, sr_none, sr1, sr2), (0, a1, a2, a3, a4, a5, sr_none, sr1, sr2, df_none, df1, df2, df3, df4)],
