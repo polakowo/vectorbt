@@ -573,6 +573,11 @@ class Config(PickleableDict, Documented):
             nested = self.nested_
         update_dict(self, other, nested=nested, force=force)
 
+    def __ior__(self: ConfigT, other: tp.Any) -> ConfigT:
+        """Update the config in-place via `|=`."""
+        self.update(other)
+        return self
+
     def __copy__(self: ConfigT) -> ConfigT:
         """Shallow operation, primarily used by `copy.copy`.
 
