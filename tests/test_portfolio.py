@@ -11515,3 +11515,85 @@ def test_fill_position_record_from_idxs_matches_fill_position_record():
     nb.fill_position_record_nb(expected[0], 7, interleaved[tidxs_a])
     nb.fill_position_record_from_idxs_nb(actual[0], 7, interleaved, tidxs_a)
     record_arrays_close(actual, expected)
+
+
+def test_fill_entry_trades_in_position_from_col_idxs_matches_wrapper():
+    """fill_entry_trades_in_position_from_col_idxs_nb must match fill_entry_trades_in_position_nb."""
+    close = pd.DataFrame(
+        {
+            "a": [10.0, 11.0, 12.0, 15.0, 14.0],
+            "empty": [20.0, 20.0, 20.0, 20.0, 20.0],
+            "b": [50.0, 45.0, 40.0, 35.0, 30.0],
+        },
+        index=pd.date_range("2020-01-01", periods=5, freq="D"),
+    )
+    size = pd.DataFrame(
+        {
+            "a": [1.0, 2.0, -1.0, -2.0, 1.5],
+            "empty": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "b": [-1.0, -2.0, 1.5, 2.5, -1.0],
+        },
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, fees=0.002, fixed_fees=0.5, init_cash=1000.0)
+    orders = pf.orders.records_arr
+
+    # Interleave orders across columns so col_idxs is non-contiguous.
+    order = np.argsort(orders["idx"], kind="stable")
+    interleaved = orders[order].copy()
+    col_map = vbt.records.nb.col_map_nb(interleaved["col"], close.shape[1])
+    col_idxs, col_lens = col_map
+    col_start_idxs = np.cumsum(col_lens) - col_lens
+
+    # Exercise both col=0 (empty col_lens[:0] slice) and col=2 (after an empty column).
+    for col, direction in [(0, vbt.portfolio.enums.TradeDirection.Long), (2, vbt.portfolio.enums.TradeDirection.Short)]:
+        first_c = 0
+        last_c = int(col_lens[col]) - 1
+        first_order = interleaved[col_idxs[col_start_idxs[col] + first_c]]
+        expected = np.empty(len(interleaved), dtype=vbt.portfolio.enums.trade_dt)
+        actual = np.empty(len(interleaved), dtype=vbt.portfolio.enums.trade_dt)
+
+        expected_tidx = nb.fill_entry_trades_in_position_nb(
+            interleaved,
+            col_map,
+            col,
+            first_c,
+            last_c,
+            first_order["size"],
+            first_order["fees"],
+            close.shape[0] - 1,
+            3.0,
+            45.0,
+            1.2,
+            direction,
+            vbt.portfolio.enums.TradeStatus.Closed,
+            col + 5,
+            expected,
+            0,
+        )
+        actual_tidx = nb.fill_entry_trades_in_position_from_col_idxs_nb(
+            interleaved,
+            col_idxs,
+            int(col_start_idxs[col]),
+            col,
+            first_c,
+            last_c,
+            first_order["size"],
+            first_order["fees"],
+            close.shape[0] - 1,
+            3.0,
+            45.0,
+            1.2,
+            direction,
+            vbt.portfolio.enums.TradeStatus.Closed,
+            col + 5,
+            actual,
+            0,
+        )
+        assert actual_tidx == expected_tidx > 0
+        record_arrays_close(actual[:actual_tidx], expected[:expected_tidx])
+
+    # Also check get_entry_trades_nb produces identical results on interleaved vs column-major orders.
+    expected_trades = nb.get_entry_trades_nb(orders, close.values, vbt.records.nb.col_map_nb(orders["col"], close.shape[1]))
+    actual_trades = nb.get_entry_trades_nb(interleaved, close.values, col_map)
+    assert np.array_equal(actual_trades, expected_trades)
