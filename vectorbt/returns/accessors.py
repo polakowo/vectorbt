@@ -342,7 +342,7 @@ class ReturnsAccessor(GenericAccessor):
             )
         from vectorbt_rust.returns import cum_returns_final_rs
 
-        resampled_index, group_idxs, positions = self._resample_meta(freq, **kwargs)
+        resampled_index, group_idxs, positions, returns_2d = self._resample_meta(freq, **kwargs)
         resampled_arr = np.full((len(resampled_index), returns_2d.shape[1]), np.nan, dtype=np.float64)
         if len(group_idxs) > 0 and returns_2d.shape[1] > 0:
             returns_rs = prepare_array_for_rust(returns_2d, dtype=np.float64)

@@ -297,6 +297,16 @@ class TestAccessors:
         pd.testing.assert_series_equal(got, expected)
         assert got.index.freq == expected.index.freq
 
+    def test_resample_total_return_unsorted_index(self, test_engine):
+        obj = pd.Series(
+            [0.05, 0.1, 0.2],
+            index=pd.DatetimeIndex(["2020-01-03 09:00", "2020-01-01 15:00", "2020-01-01 09:00"]),
+            name="s",
+        )
+        got = obj.vbt.returns.resample_total_return("1D", engine=test_engine)
+        expected = (1 + obj).resample("1D").prod(min_count=1) - 1
+        pd.testing.assert_series_equal(got, expected)
+
     def test_resample_total_return_empty_bin_indices(self, test_engine, monkeypatch):
         idx_gap = pd.DatetimeIndex(["2020-01-01 09:00", "2020-01-01 15:00", "2020-01-03 09:00"])
         rets_gap = pd.Series([0.1, 0.1, 0.05], index=idx_gap, name="s")

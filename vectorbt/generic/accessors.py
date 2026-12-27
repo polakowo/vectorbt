@@ -638,9 +638,12 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         self,
         freq: tp.PandasFrequencyLike,
         **kwargs,
-    ) -> tp.Tuple[pd.Index, tp.List[tp.Array1d], tp.Array1d]:
-        """Compute target bin index, non-empty group row indices, and target bin positions."""
+    ) -> tp.Tuple[pd.Index, tp.List[tp.Array1d], tp.Array1d, tp.Array2d]:
+        """Return bin labels, row groups, bin positions, and values in resampler order."""
         resampled = self.obj.resample(freq, **kwargs)
+        # pandas sorts an unsorted time axis before grouping. Its indices refer
+        # to this sorted object, not necessarily to the input row positions.
+        values = reshape_fns.to_2d_array(resampled.obj)
         if kwargs.get("on") is None:
             resampled_index = pd.DataFrame(index=self.obj.index).resample(freq, **kwargs).count().index
         else:
@@ -653,12 +656,12 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
             group_keys.append(key)
             group_idxs.append(np.asarray(idxs, dtype=np.intp))
         if len(group_keys) == 0:
-            return resampled_index, group_idxs, np.empty(0, dtype=np.intp)
+            return resampled_index, group_idxs, np.empty(0, dtype=np.intp), values
         positions = resampled_index.get_indexer(group_keys)
         if np.any(positions < 0):
             missing_key = next(key for key, pos in zip(group_keys, positions) if pos < 0)
             raise KeyError(f"Resampled bin {missing_key!r} not found in resampled index")
-        return resampled_index, group_idxs, positions
+        return resampled_index, group_idxs, positions, values
 
     def resample_apply(
         self,
@@ -700,8 +703,7 @@ class GenericAccessor(BaseAccessor, StatsBuilderMixin, PlotsBuilderMixin, metacl
         engine = engine if engine is not None else self.engine
         checks.assert_engine_func(apply_func, engine=engine)
 
-        arr_2d = self.to_2d_array()
-        resampled_index, group_idxs, positions = self._resample_meta(freq, **kwargs)
+        resampled_index, group_idxs, positions, arr_2d = self._resample_meta(freq, **kwargs)
         n_cols = arr_2d.shape[1]
         if len(group_idxs) > 0 and n_cols > 0:
             groups = Dict()
