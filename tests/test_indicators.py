@@ -1298,6 +1298,58 @@ class TestFactory:
         pd.testing.assert_frame_equal(ind3.out, ind3_2.out)
         pd.testing.assert_frame_equal(ind4.out, ind4_2.out)
 
+    def test_run_combs_hide_default(self):
+        # Built-in indicator with default param (ewm=False)
+        ma1_exp = vbt.MA.run(ts, [2, 2, 3], False, short_name="ma_1", hide_default=False)
+        ma2_exp = vbt.MA.run(ts, [3, 4, 4], False, short_name="ma_2", hide_default=False)
+        for run_unique in (True, False):
+            ma1, ma2 = vbt.MA.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=run_unique)
+            assert ma1.ma.columns.names == ["ma_1_window", "ma_1_ewm", None]
+            assert ma2.ma.columns.names == ["ma_2_window", "ma_2_ewm", None]
+            pd.testing.assert_frame_equal(ma1.ma, ma1_exp.ma)
+            pd.testing.assert_frame_equal(ma2.ma, ma2_exp.ma)
+
+        # Custom indicator with default param: call-level and factory-level hide_default
+        F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
+        ind_cls_hide = F.from_apply_func(lambda ts, p1, p2: ts * p1 * p2, p2=10)
+        ind_cls_show = F.from_apply_func(lambda ts, p1, p2: ts * p1 * p2, p2=10, hide_default=False)
+        exp1 = ind_cls_hide.run(ts, [2, 2, 3], 10, short_name="custom_1", hide_default=False)
+        exp2 = ind_cls_hide.run(ts, [3, 4, 4], 10, short_name="custom_2", hide_default=False)
+        for ind1, ind2 in (
+            ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=True),
+            ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=False),
+            ind_cls_show.run_combs(ts, [2, 3, 4], run_unique=True),
+        ):
+            assert ind1.out.columns.names == ["custom_1_p1", "custom_1_p2", None]
+            assert ind2.out.columns.names == ["custom_2_p1", "custom_2_p2", None]
+            pd.testing.assert_frame_equal(ind1.out, exp1.out)
+            pd.testing.assert_frame_equal(ind2.out, exp2.out)
+
+        ind1_hidden, ind2_hidden = ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=True)
+        assert ind1_hidden.out.columns.names == ["custom_1_p1", None]
+        assert ind2_hidden.out.columns.names == ["custom_2_p1", None]
+
+        # Caller and factory hide_params sequences must not be mutated
+        F3 = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2", "p3"], output_names=["out"])
+        factory_hide = ["p2"]
+        ind3_cls = F3.from_apply_func(lambda ts, p1, p2, p3: ts * p1 * p2 * p3, p3=10, hide_params=factory_hide)
+
+        caller_hide = ["p2"]
+        i1, i2 = ind3_cls.run_combs(ts, [2, 3, 4], 5, hide_params=caller_hide)
+        assert caller_hide == ["p2"]
+        assert i1.out.columns.names == ["custom_1_p1", None]
+        assert i2.out.columns.names == ["custom_2_p1", None]
+
+        i1_tup, i2_tup = ind3_cls.run_combs(ts, [2, 3, 4], 5, hide_params=("p2",))
+        assert i1_tup.out.columns.names == ["custom_1_p1", None]
+        assert i2_tup.out.columns.names == ["custom_2_p1", None]
+
+        i1_def, i2_def = ind3_cls.run_combs(ts, [2, 3, 4], 5)
+        assert factory_hide == ["p2"]
+        assert i1_def.out.columns.names == ["custom_1_p1", None]
+        assert i2_def.out.columns.names == ["custom_2_p1", None]
+        assert ind3_cls.run(ts, [2, 3], 5, 10).out.columns.names == ["custom_p1", "custom_p3", None]
+
     def test_wrapper(self):
         F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
 
