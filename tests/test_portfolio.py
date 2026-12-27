@@ -697,6 +697,223 @@ def test_build_call_seq_nb():
     np.testing.assert_array_equal(out1, out2)
 
 
+@njit
+def count_pre_segment_func_nb(c, pre_counts):
+    pre_counts[c.i, c.group] += 1
+    return ()
+
+
+@njit
+def count_post_segment_func_nb(c, post_counts):
+    post_counts[c.i, c.group] += 1
+
+
+@njit
+def count_order_func_nb(c, order_counts):
+    order_counts[c.i, c.group] += 1
+    return nb.order_nb(1.0, 1.0)
+
+
+@njit
+def count_flex_order_func_nb(c, order_counts):
+    if c.call_idx < c.group_len:
+        order_counts[c.i, c.group] += 1
+        return c.from_col + c.call_idx, nb.order_nb(1.0, 1.0)
+    return -1, nb.order_nothing_nb()
+
+
+@njit
+def toggle_even_row_pre_segment_func_nb(c):
+    if c.i % 2 == 0:
+        c.segment_mask[c.i, c.group] = True
+    return ()
+
+
+@pytest.mark.parametrize(
+    "kernel_name",
+    ["simulate_nb", "simulate_row_wise_nb", "flex_simulate_nb", "flex_simulate_row_wise_nb"],
+)
+@pytest.mark.parametrize(
+    "segment_mask,flex_2d,call_pre_segment,call_post_segment,expected_mask",
+    [
+        (
+            None,  # exercise default np.asarray(True)
+            True,
+            False,
+            False,
+            np.ones((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.asarray(False),
+            True,
+            False,
+            False,
+            np.zeros((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.asarray(False),
+            True,
+            True,
+            True,
+            np.zeros((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.array([True, False]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([True, False]), (5, 2)),
+        ),
+        (
+            np.array([True]),
+            True,
+            False,
+            False,
+            np.ones((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.array([True, False, True, False, True]),
+            False,
+            False,
+            False,
+            np.broadcast_to(np.array([True, False, True, False, True])[:, None], (5, 2)),
+        ),
+        (
+            np.array([[True], [False], [True], [False], [True]]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([[True], [False], [True], [False], [True]]), (5, 2)),
+        ),
+        (
+            np.array([[False, True]]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([[False, True]]), (5, 2)),
+        ),
+        (
+            np.array(
+                [
+                    [False, False],
+                    [False, True],
+                    [True, False],
+                    [True, True],
+                    [False, False],
+                ]
+            ),
+            True,
+            False,
+            False,
+            np.array(
+                [
+                    [False, False],
+                    [False, True],
+                    [True, False],
+                    [True, True],
+                    [False, False],
+                ]
+            ),
+        ),
+    ],
+)
+def test_simulate_kernels_flex_segment_mask(
+    kernel_name, segment_mask, flex_2d, call_pre_segment, call_post_segment, expected_mask
+):
+    target_shape = (5, 3)
+    group_lens = np.array([2, 1])
+    init_cash = np.array([100.0, 100.0])
+    close = np.ones(target_shape)
+    pre_counts = np.zeros((5, 2), dtype=np.int64)
+    order_counts = np.zeros((5, 2), dtype=np.int64)
+    post_counts = np.zeros((5, 2), dtype=np.int64)
+
+    kwargs = dict(
+        target_shape=target_shape,
+        group_lens=group_lens,
+        init_cash=init_cash,
+        cash_sharing=True,
+        call_pre_segment=call_pre_segment,
+        call_post_segment=call_post_segment,
+        pre_segment_func_nb=count_pre_segment_func_nb,
+        pre_segment_args=(pre_counts,),
+        post_segment_func_nb=count_post_segment_func_nb,
+        post_segment_args=(post_counts,),
+        close=close,
+        flex_2d=flex_2d,
+    )
+    if segment_mask is not None:
+        kwargs["segment_mask"] = segment_mask
+    if kernel_name.startswith("flex_"):
+        kwargs["flex_order_func_nb"] = count_flex_order_func_nb
+        kwargs["flex_order_args"] = (order_counts,)
+    else:
+        kwargs["call_seq"] = nb.build_call_seq(target_shape, group_lens)
+        kwargs["order_func_nb"] = count_order_func_nb
+        kwargs["order_args"] = (order_counts,)
+
+    order_records, _ = getattr(nb, kernel_name)(**kwargs)
+
+    expected_pre = np.ones((5, 2), dtype=np.int64) if call_pre_segment else expected_mask.astype(np.int64)
+    expected_post = np.ones((5, 2), dtype=np.int64) if call_post_segment else expected_mask.astype(np.int64)
+    expected_orders = expected_mask.astype(np.int64) * group_lens[None, :]
+    np.testing.assert_array_equal(pre_counts, expected_pre)
+    np.testing.assert_array_equal(post_counts, expected_post)
+    np.testing.assert_array_equal(order_counts, expected_orders)
+    assert len(order_records) == int(expected_orders.sum())
+
+
+@pytest.mark.parametrize(
+    "kernel_name",
+    ["simulate_nb", "simulate_row_wise_nb", "flex_simulate_nb", "flex_simulate_row_wise_nb"],
+)
+def test_simulate_kernels_inplace_segment_mask(kernel_name):
+    target_shape = (5, 3)
+    group_lens = np.array([2, 1])
+    init_cash = np.array([100.0, 100.0])
+    close = np.ones(target_shape)
+    segment_mask = np.zeros((5, 2), dtype=np.bool_)
+    order_counts = np.zeros((5, 2), dtype=np.int64)
+    post_counts = np.zeros((5, 2), dtype=np.int64)
+
+    kwargs = dict(
+        target_shape=target_shape,
+        group_lens=group_lens,
+        init_cash=init_cash,
+        cash_sharing=True,
+        segment_mask=segment_mask,
+        call_pre_segment=True,
+        call_post_segment=False,
+        pre_segment_func_nb=toggle_even_row_pre_segment_func_nb,
+        post_segment_func_nb=count_post_segment_func_nb,
+        post_segment_args=(post_counts,),
+        close=close,
+    )
+    if kernel_name.startswith("flex_"):
+        kwargs["flex_order_func_nb"] = count_flex_order_func_nb
+        kwargs["flex_order_args"] = (order_counts,)
+    else:
+        kwargs["call_seq"] = nb.build_call_seq(target_shape, group_lens)
+        kwargs["order_func_nb"] = count_order_func_nb
+        kwargs["order_args"] = (order_counts,)
+
+    order_records, _ = getattr(nb, kernel_name)(**kwargs)
+
+    expected_mask = np.array(
+        [
+            [True, True],
+            [False, False],
+            [True, True],
+            [False, False],
+            [True, True],
+        ]
+    )
+    expected_orders = expected_mask.astype(np.int64) * group_lens[None, :]
+    np.testing.assert_array_equal(post_counts, expected_mask.astype(np.int64))
+    np.testing.assert_array_equal(order_counts, expected_orders)
+    assert len(order_records) == int(expected_orders.sum())
+
+
 # ############# from_orders ############# #
 
 order_size = pd.Series([np.inf, -np.inf, np.nan, np.inf, -np.inf], index=price.index)
