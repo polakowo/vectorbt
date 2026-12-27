@@ -734,6 +734,90 @@ class TestConfig:
         cfg.__setitem__("b", 0, force=True)
         assert dict(cfg) == dict(a=0, b=0)
 
+    def test_config_ior(self):
+        # readonly_
+        cfg = config.Config(dict(a=1), readonly=True)
+        with pytest.raises(TypeError, match="read-only"):
+            cfg |= dict(a=999, hacked=123)
+        assert dict(cfg) == dict(a=1)
+        assert cfg.a == 1
+        assert not hasattr(cfg, "hacked")
+
+        with pytest.raises(TypeError, match="read-only"):
+            cfg |= [("a", 2)]
+        assert dict(cfg) == dict(a=1)
+
+        with pytest.raises(TypeError, match="read-only"):
+            cfg |= dict(force=True)
+        assert dict(cfg) == dict(a=1)
+
+        # frozen_keys_
+        cfg = config.Config(dict(a=1), frozen_keys=True)
+        orig = cfg
+        cfg |= dict(a=2)
+        assert cfg is orig
+        assert dict(cfg) == dict(a=2)
+        assert cfg.a == 2
+
+        cfg |= [("a", 3)]
+        assert cfg is orig
+        assert dict(cfg) == dict(a=3)
+        assert cfg.a == 3
+
+        with pytest.raises(KeyError, match="frozen"):
+            cfg |= dict(b=4)
+        assert dict(cfg) == dict(a=3)
+        assert not hasattr(cfg, "b")
+
+        # nested_
+        cfg = config.Config(dict(a=dict(x=1, y=2)), nested=True)
+        orig = cfg
+        cfg |= dict(a=dict(y=20, z=30))
+        assert cfg is orig
+        assert dict(cfg) == dict(a=dict(x=1, y=20, z=30))
+
+        cfg |= dict(a=config.atomic_dict(y=99))
+        assert dict(cfg) == dict(a=dict(y=99))
+
+        cfg = config.Config(dict(a=config.Config(dict(x=1), readonly=True)), nested=True)
+        with pytest.raises(TypeError, match="read-only"):
+            cfg |= dict(a=dict(x=2))
+        assert cfg["a"]["x"] == 1
+
+        cfg = config.Config(dict(a=dict(x=1, y=2)), nested=False)
+        cfg |= dict(a=dict(y=20))
+        assert dict(cfg) == dict(a=dict(y=20))
+
+        # as_attrs_
+        cfg = config.Config(dict(a=1), as_attrs=True)
+        orig = cfg
+        cfg |= dict(a=2, b=3)
+        assert cfg is orig
+        assert cfg["a"] == 2 and cfg.a == 2
+        assert cfg["b"] == 3 and cfg.b == 3
+
+        cfg |= [("b", 4), ("c", 5)]
+        assert cfg["b"] == 4 and cfg.b == 4
+        assert cfg["c"] == 5 and cfg.c == 5
+
+        cfg = config.Config(dict(a=dict(x=1, y=2)), as_attrs=True, nested=True, convert_dicts=True)
+        cfg |= dict(a=dict(y=20, z=30))
+        assert isinstance(cfg["a"], config.Config)
+        assert cfg.a.x == 1 and cfg.a.y == 20 and cfg.a.z == 30
+
+        # iterable of pairs and invalid rhs (matching dict.__ior__)
+        cfg = config.Config(dict(a=1))
+        cfg |= [("a", 2), ("b", 3)]
+        assert dict(cfg) == dict(a=2, b=3)
+
+        with pytest.raises(TypeError):
+            cfg |= 123
+        with pytest.raises(TypeError):
+            cfg |= None
+        with pytest.raises(ValueError):
+            cfg |= [("bad",)]
+        assert dict(cfg) == dict(a=2, b=3)
+
     def test_config_merge_with(self):
         cfg1 = config.Config(dict(a=0, dct=dict(b=1, dct=config.Config(dict(c=2), readonly=False))), readonly=False)
         cfg2 = config.Config(dict(d=3, dct=config.Config(dict(e=4, dct=dict(f=5)), readonly=True)), readonly=True)
