@@ -1647,7 +1647,11 @@ def argmin_reduce_nb(col: int, a: tp.Array1d) -> int:
     if np.all(mask):
         raise ValueError("All-NaN slice encountered")
     a[mask] = np.inf
-    return np.argmin(a)
+    idx = np.argmin(a)
+    # If NaN tied with +inf, return the first non-NaN position.
+    if mask[idx]:
+        return np.argmin(mask)
+    return idx
 
 
 @njit(cache=True)
@@ -1658,7 +1662,11 @@ def argmax_reduce_nb(col: int, a: tp.Array1d) -> int:
     if np.all(mask):
         raise ValueError("All-NaN slice encountered")
     a[mask] = -np.inf
-    return np.argmax(a)
+    idx = np.argmax(a)
+    # If NaN tied with -inf, return the first non-NaN position.
+    if mask[idx]:
+        return np.argmin(mask)
+    return idx
 
 
 @njit(cache=True)
