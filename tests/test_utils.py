@@ -2175,6 +2175,16 @@ class TestArray:
             ),
         )
         assert np.sum(array_.uniform_summing_to_one_nb(10)) == 1
+        res_empty = array_.uniform_summing_to_one_nb(0)
+        assert res_empty.dtype == np.float64
+        np.testing.assert_array_equal(res_empty, np.empty(0, dtype=np.float64))
+        res_one = array_.uniform_summing_to_one_nb(1)
+        assert res_one.dtype == np.float64
+        np.testing.assert_array_equal(res_one, np.array([1.0], dtype=np.float64))
+        with pytest.raises(ValueError, match="n must be non-negative"):
+            array_.uniform_summing_to_one_nb(-1)
+        with pytest.raises(ValueError, match="n must be non-negative"):
+            array_.uniform_summing_to_one_nb(-5)
 
     def test_renormalize(self):
         assert array_.renormalize(0, (0, 10), (0, 1)) == 0
