@@ -533,6 +533,40 @@ class TestOrdersPlot:
         assert len(result_fig.data) == 4  # Pre-existing + Close + Buy + Sell
         assert result_fig.data[0].name == "Pre-existing"
 
+    def test_orders_plot_close_connectgaps_with_nans(self):
+        """Close trace connects across NaN gaps while keeping raw values and override support."""
+        import datetime as dt
+
+        times = [dt.time(9, 35, i) for i in range(30)]
+        close = pd.DataFrame(
+            {
+                "a": [np.nan if i % 2 == 0 else 142.0 + 0.1 * i for i in range(30)],
+                "b": [100.0 + 0.2 * i if i % 2 == 0 else np.nan for i in range(30)],
+            },
+            index=times,
+        )
+        size = pd.DataFrame(
+            {
+                "a": [1.0 if i == 1 else (-1.0 if i == 25 else 0.0) for i in range(30)],
+                "b": 0.0,
+            },
+            index=times,
+        )
+        pf = Portfolio.from_orders(close, size)
+        pf_grp = pf.regroup(pd.Index(["g", "g"], name="group"))
+
+        for fig in (
+            pf.orders.plot(column="a"),
+            pf.plot_orders(column="a"),
+            pf_grp.orders.plot(column="a"),
+        ):
+            close_trace = named_traces(fig)["Close"]
+            assert close_trace.connectgaps is True
+            np.testing.assert_array_equal(close_trace.y, close["a"].values)
+
+        override_fig = pf.orders.plot(column="a", close_trace_kwargs=dict(connectgaps=False))
+        assert named_traces(override_fig)["Close"].connectgaps is False
+
 
 class TestTradesPlot:
     def test_trades_plot_with_zones(self):
@@ -593,6 +627,42 @@ class TestTradesPlot:
         assert result_fig is existing_fig
         assert len(result_fig.data) == 4  # Pre-existing + Close + Entry + Exit - Profit
         assert result_fig.data[0].name == "Pre-existing"
+
+    def test_trades_plot_close_connectgaps_with_nans(self):
+        """Close trace connects across NaN gaps for trades and positions plots."""
+        import datetime as dt
+
+        times = [dt.time(9, 35, i) for i in range(30)]
+        close = pd.DataFrame(
+            {
+                "a": [np.nan if i % 2 == 0 else 142.0 + 0.1 * i for i in range(30)],
+                "b": [100.0 + 0.2 * i if i % 2 == 0 else np.nan for i in range(30)],
+            },
+            index=times,
+        )
+        size = pd.DataFrame(
+            {
+                "a": [1.0 if i == 1 else (-1.0 if i == 25 else 0.0) for i in range(30)],
+                "b": 0.0,
+            },
+            index=times,
+        )
+        pf = Portfolio.from_orders(close, size)
+        pf_grp = pf.regroup(pd.Index(["g", "g"], name="group"))
+
+        for fig in (
+            pf.trades.plot(column="a"),
+            pf.plot_trades(column="a"),
+            pf.positions.plot(column="a"),
+            pf.plot_positions(column="a"),
+            pf_grp.trades.plot(column="a"),
+        ):
+            close_trace = named_traces(fig)["Close"]
+            assert close_trace.connectgaps is True
+            np.testing.assert_array_equal(close_trace.y, close["a"].values)
+
+        override_fig = pf.trades.plot(column="a", close_trace_kwargs=dict(connectgaps=False))
+        assert named_traces(override_fig)["Close"].connectgaps is False
 
 
 class TestTradesPlotPnl:

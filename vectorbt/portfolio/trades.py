@@ -1113,7 +1113,7 @@ class Trades(Ranges):
         if close_trace_kwargs is None:
             close_trace_kwargs = {}
         close_trace_kwargs = merge_dicts(
-            dict(line=dict(color=plotting_cfg["color_schema"]["blue"]), name="Close"),
+            dict(line=dict(color=plotting_cfg["color_schema"]["blue"]), name="Close", connectgaps=True),
             close_trace_kwargs,
         )
         if entry_trace_kwargs is None:
