@@ -1,6 +1,6 @@
 import pickle
 import warnings
-from copy import deepcopy
+from copy import copy, deepcopy
 from datetime import datetime, timedelta
 from multiprocessing.reduction import ForkingPickler
 
@@ -8584,6 +8584,7 @@ class TestPortfolio:
         prev_caching = dict(vbt.settings.caching)
         vbt.settings.caching.reset()
         try:
+            assert copy(pf).close is pf.close
             pf_cached = pf.copy()
             expected_stats = pf_cached.stats(column="a", group_by=False)
             for serializer in (pickle, ForkingPickler, dill):

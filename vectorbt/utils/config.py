@@ -16,6 +16,7 @@ import inspect
 import pickle
 from collections import namedtuple
 from copy import copy, deepcopy
+from functools import partial
 
 import dill
 
@@ -818,9 +819,27 @@ class Configured(Pickleable, Documented):
         See `Configured.replace`."""
         return self.replace(copy_mode_=copy_mode, nested_=nested, cls_=cls)
 
+    def __copy__(self: ConfiguredT) -> ConfiguredT:
+        """Shallow operation, primarily used by `copy.copy`.
+
+        Shares the config and all attributes with the original. See `Configured.copy` for a new instance."""
+        self_copy = self.__class__.__new__(self.__class__)
+        self_copy.__dict__.update(self.__dict__)
+        return self_copy
+
+    def __deepcopy__(self: ConfiguredT, memo: tp.DictLike = None) -> ConfiguredT:
+        """Deep operation, primarily used by `copy.deepcopy`."""
+        if memo is None:
+            memo = {}
+        self_copy = self.__class__.__new__(self.__class__)
+        memo[id(self)] = self_copy
+        self_copy.__dict__.update(deepcopy(self.__dict__, memo))
+        return self_copy
+
     def __reduce__(self) -> tp.Tuple:
-        """Reduce configured instance using `dumps` and `loads`."""
-        return (self.__class__.loads, (self.dumps(),))
+        """Reduce to the config and the writeable attributes, the same data as in `Configured.dumps`."""
+        attrs = {attr: getattr(self, attr) for attr in self.writeable_attrs}
+        return partial(self.__class__, **self.config), (), attrs
 
     def dumps(self, **kwargs) -> bytes:
         """Pickle to bytes."""

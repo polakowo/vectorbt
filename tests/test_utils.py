@@ -955,6 +955,34 @@ class TestConfig:
             assert new_h.my_attr == h.my_attr
             assert new_h.my_cfg == h.my_cfg
 
+    def test_configured_pickle_shared_data(self):
+        a = np.arange(1000.0)
+        h1, h2 = _ConfiguredPickleTarget(a), _ConfiguredPickleTarget(a, b=3)
+        new_h1, new_h2 = pickle.loads(pickle.dumps((h1, h2)))
+        assert new_h1.config["a"] is new_h2.config["a"]
+
+        buffers = []
+        dumps = pickle.dumps(h1, protocol=5, buffer_callback=buffers.append)
+        assert a.nbytes in [buffer.raw().nbytes for buffer in buffers]
+        assert len(dumps) < a.nbytes
+        assert pickle.loads(dumps, buffers=buffers) == h1
+
+    def test_configured_copy(self):
+        h = _ConfiguredPickleTarget((i for i in range(3)))  # generators can't be pickled
+        h.not_writeable = [1, 2, 3]
+        new_h = copy(h)
+        assert type(new_h) is type(h)
+        assert new_h.config is h.config
+        assert new_h.my_cfg is h.my_cfg
+        assert new_h.not_writeable is h.not_writeable
+
+        h = _ConfiguredPickleTarget([1, 2, 3])
+        h.not_writeable = h.config["a"]
+        new_h = deepcopy(h)
+        assert new_h == h
+        assert new_h.config["a"] is not h.config["a"]
+        assert new_h.not_writeable is new_h.config["a"]
+
 
 class _ConfiguredPickleTarget(config.Configured):
     @property
