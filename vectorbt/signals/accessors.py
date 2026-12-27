@@ -553,7 +553,11 @@ class SignalsAccessor(GenericAccessor):
             n = np.broadcast_to(n, shape[1])
             result = dispatch.generate_rand(shape, n, seed=seed, engine=engine)
         elif prob is not None:
-            prob = broadcast_to_shape(prob, shape, np.float64)
+            prob = (
+                broadcast_to_shape(prob, shape, np.float64)
+                if flex_2d
+                else broadcast_2d_to_shape(prob, shape, np.float64)
+            )
             result = dispatch.generate_rand_by_prob(shape, prob, pick_first, flex_2d, seed=seed, engine=engine)
         else:
             raise ValueError("At least n or prob should be set")
@@ -653,8 +657,9 @@ class SignalsAccessor(GenericAccessor):
                 engine=engine,
             )
         elif entry_prob is not None and exit_prob is not None:
-            entry_prob = broadcast_to_shape(entry_prob, shape, np.float64)
-            exit_prob = broadcast_to_shape(exit_prob, shape, np.float64)
+            broadcast_fn = broadcast_to_shape if flex_2d else broadcast_2d_to_shape
+            entry_prob = broadcast_fn(entry_prob, shape, np.float64)
+            exit_prob = broadcast_fn(exit_prob, shape, np.float64)
             entries, exits = dispatch.generate_rand_enex_by_prob(
                 shape,
                 entry_prob,
@@ -720,14 +725,19 @@ class SignalsAccessor(GenericAccessor):
         if prob is not None:
             obj, prob = reshape_fns.broadcast(self.obj, prob, keep_raw=[False, True])
             entries_2d = reshape_fns.to_2d_array(obj)
-            prob = broadcast_to_shape(prob, entries_2d.shape, np.float64)
+            flex_2d = obj.ndim == 2
+            prob = (
+                broadcast_to_shape(prob, entries_2d.shape, np.float64)
+                if flex_2d
+                else broadcast_2d_to_shape(prob, entries_2d.shape, np.float64)
+            )
             exits = dispatch.generate_rand_ex_by_prob(
                 entries_2d,
                 prob,
                 wait,
                 until_next,
                 skip_until_exit,
-                obj.ndim == 2,
+                flex_2d,
                 seed=seed,
                 engine=engine,
             )

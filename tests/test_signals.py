@@ -1525,6 +1525,167 @@ class TestAccessors:
             ),
         )
 
+    def test_generate_random_1d_prob(self, test_engine):
+        p1d = np.array([0.0, 0.0, 1.0, 1.0, 1.0])
+        p1d_sr = pd.Series(p1d, index=mask.index)
+        expected = pd.Series(np.array([False, False, True, True, True]), index=mask["a"].index, name=mask["a"].name)
+
+        # generate_random with scalar shape, 1-tuple shape, ndarray/list/Series prob
+        for shape in (5, (5,)):
+            for prob in (p1d, p1d.tolist(), p1d_sr):
+                pd.testing.assert_series_equal(
+                    pd.Series.vbt.signals.generate_random(
+                        shape,
+                        prob=prob,
+                        seed=seed,
+                        index=mask["a"].index,
+                        name=mask["a"].name,
+                        engine=test_engine,
+                    ),
+                    expected,
+                )
+        pd.testing.assert_series_equal(
+            pd.Series.vbt.signals.generate_random(
+                5,
+                prob=p1d,
+                pick_first=True,
+                seed=seed,
+                index=mask["a"].index,
+                name=mask["a"].name,
+                engine=test_engine,
+            ),
+            pd.Series(np.array([False, False, True, False, False]), index=mask["a"].index, name=mask["a"].name),
+        )
+        pd.testing.assert_frame_equal(
+            pd.DataFrame.vbt.signals.generate_random(
+                5,
+                prob=p1d,
+                seed=seed,
+                index=mask.index,
+                columns=["a"],
+                engine=test_engine,
+            ),
+            expected.to_frame(),
+        )
+        # Matches RPROB on 1D shape
+        rprob_entries = vbt.RPROB.run((5,), prob=p1d, seed=seed, engine=test_engine).entries
+        pd.testing.assert_series_equal(
+            pd.Series.vbt.signals.generate_random(5, prob=p1d, seed=seed, engine=test_engine),
+            rprob_entries.rename(None),
+        )
+        # Invalid 1D prob length still raises ValueError
+        with pytest.raises(ValueError):
+            pd.Series.vbt.signals.generate_random(5, prob=np.array([0.0, 0.5, 1.0]), seed=seed, engine=test_engine)
+
+        # generate_random_both with 1D entry_prob / exit_prob
+        entry_p = np.array([1.0, 0.0, 0.0, 1.0, 0.0])
+        exit_p = np.array([0.0, 0.0, 1.0, 0.0, 1.0])
+        expected_en = pd.Series(
+            np.array([True, False, False, True, False]), index=mask["a"].index, name=mask["a"].name
+        )
+        expected_ex = pd.Series(
+            np.array([False, False, True, False, True]), index=mask["a"].index, name=mask["a"].name
+        )
+        for shape in (5, (5,)):
+            for en_p, ex_p in (
+                (entry_p, exit_p),
+                (pd.Series(entry_p, index=mask.index), pd.Series(exit_p, index=mask.index)),
+                (entry_p.tolist(), 1.0),
+            ):
+                en, ex = pd.Series.vbt.signals.generate_random_both(
+                    shape,
+                    entry_prob=en_p,
+                    exit_prob=ex_p,
+                    seed=seed,
+                    index=mask["a"].index,
+                    name=mask["a"].name,
+                    engine=test_engine,
+                )
+                pd.testing.assert_series_equal(en, expected_en)
+                if np.ndim(ex_p) == 0:
+                    pd.testing.assert_series_equal(
+                        ex,
+                        pd.Series(
+                            np.array([False, True, False, False, True]),
+                            index=mask["a"].index,
+                            name=mask["a"].name,
+                        ),
+                    )
+                else:
+                    pd.testing.assert_series_equal(ex, expected_ex)
+        # Matches RPROBNX on 1D shape
+        rprobnx = vbt.RPROBNX.run((5,), entry_prob=entry_p, exit_prob=exit_p, seed=seed, engine=test_engine)
+        en, ex = pd.Series.vbt.signals.generate_random_both(
+            (5,), entry_prob=entry_p, exit_prob=exit_p, seed=seed, engine=test_engine
+        )
+        pd.testing.assert_series_equal(en, rprobnx.entries.rename(None))
+        pd.testing.assert_series_equal(ex, rprobnx.exits.rename(None))
+        with pytest.raises(ValueError):
+            pd.Series.vbt.signals.generate_random_both(
+                5, entry_prob=np.array([0.0, 1.0]), exit_prob=1.0, seed=seed, engine=test_engine
+            )
+
+        # generate_random_exits on 1D Series with 1D ndarray/list/Series prob
+        sr = pd.Series([True, False, False, False, False], index=mask.index, name="a")
+        expected_sr_ex = pd.Series(
+            np.array([False, False, True, False, False]), index=mask.index, name="a"
+        )
+        for prob in (p1d, p1d.tolist(), pd.Series(p1d, index=mask.index, name="a")):
+            pd.testing.assert_series_equal(
+                sr.vbt.signals.generate_random_exits(prob=prob, seed=seed, engine=test_engine),
+                expected_sr_ex,
+            )
+        pd.testing.assert_series_equal(
+            sr.vbt.signals.generate_random_exits(prob=p1d_sr, seed=seed, engine=test_engine),
+            expected_sr_ex.rename(None),
+        )
+        # Matches RPROBX on 1D Series
+        rprobx = vbt.RPROBX.run(sr, prob=p1d, seed=seed, engine=test_engine)
+        pd.testing.assert_series_equal(
+            sr.vbt.signals.generate_random_exits(prob=p1d, seed=seed, engine=test_engine),
+            rprobx.exits.rename("a"),
+        )
+        # 2D column-wise broadcasting remains preserved
+        pd.testing.assert_frame_equal(
+            pd.DataFrame.vbt.signals.generate_random(
+                (5, 3),
+                prob=[0.0, 0.0, 1.0],
+                seed=seed,
+                index=mask.index,
+                columns=mask.columns,
+                engine=test_engine,
+            ),
+            pd.DataFrame(
+                np.array(
+                    [
+                        [False, False, True],
+                        [False, False, True],
+                        [False, False, True],
+                        [False, False, True],
+                        [False, False, True],
+                    ]
+                ),
+                index=mask.index,
+                columns=mask.columns,
+            ),
+        )
+        pd.testing.assert_frame_equal(
+            mask.vbt.signals.generate_random_exits(prob=[0.0, 0.0, 1.0], seed=seed, engine=test_engine),
+            pd.DataFrame(
+                np.array(
+                    [
+                        [False, False, False],
+                        [False, False, False],
+                        [False, False, False],
+                        [False, False, True],
+                        [False, False, False],
+                    ]
+                ),
+                index=mask.index,
+                columns=mask.columns,
+            ),
+        )
+
     def test_generate_stop_exits(self):
         e = pd.Series([True, False, False, False, False, False])
         t = pd.Series([2, 3, 4, 3, 2, 1]).astype(np.float64)
