@@ -146,6 +146,9 @@ def local_extrema_apply_nb(
                     out[prev_i, col] = 1
                     prev_i = i
                     direction = 1
+            elif np.isnan(close[prev_i, col]):
+                # Skip leading NaN
+                prev_i = i
             else:
                 # Find first high/low
                 if close[i, col] >= close[prev_i, col] * (1 + _pos_th):

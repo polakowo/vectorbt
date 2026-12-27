@@ -432,6 +432,19 @@ class TestGenerators:
         labels = vbt.labels.nb.pct_trend_labels_nb(close, extrema, False)
         np.testing.assert_allclose(labels[:, 0], [-1 / (base + 1), 1 / base, np.nan])
 
+    def test_LEXLB_leading_nan(self):
+        close = pd.Series([np.nan, np.nan, 10, 12, 9, 13, 8, 12])
+        labels = vbt.LEXLB.run(close, pos_th=0.1, neg_th=0.1).labels
+        np.testing.assert_array_equal(labels, [0, 0, -1, 1, -1, 1, -1, 1])
+
+    @pytest.mark.parametrize("mode", ["Binary", "BinaryCont", "BinaryContSat", "PctChange", "PctChangeNorm"])
+    def test_TRENDLB_leading_nan(self, mode):
+        close = pd.Series([np.nan, np.nan, 10, 12, 9, 13, 8, 12])
+        labels = vbt.TRENDLB.run(close, pos_th=0.1, neg_th=0.1, mode=mode).labels
+        expected = vbt.TRENDLB.run(close[2:], pos_th=0.1, neg_th=0.1, mode=mode).labels
+        assert expected[:-1].notna().all()
+        np.testing.assert_array_equal(labels, [np.nan, np.nan, *expected])
+
     def test_BOLB(self):
         pd.testing.assert_frame_equal(
             vbt.BOLB.run(close_ts, window=1, pos_th=pos_ths, neg_th=neg_ths).labels,
