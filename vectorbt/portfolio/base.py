@@ -3895,7 +3895,7 @@ class Portfolio(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaPo
         cs_group_lens = wrapper.grouper.get_group_lens(group_by=None if cash_sharing else False)
         init_cash = np.require(np.broadcast_to(init_cash, (len(cs_group_lens),)), dtype=np.float64)
         group_lens = wrapper.grouper.get_group_lens(group_by=group_by)
-        if isinstance(segment_mask, int):
+        if isinstance(segment_mask, int) and not isinstance(segment_mask, bool):
             _segment_mask = np.full((target_shape_2d[0], len(group_lens)), False)
             _segment_mask[0::segment_mask] = True
             segment_mask = _segment_mask
