@@ -1348,6 +1348,57 @@ PipelineOutputT = tp.Tuple[
 ]
 
 
+def _param_values_equal(a: tp.Any, b: tp.Any) -> bool:
+    """Check whether two parameter values are equal, handling arrays and NaNs safely."""
+    if a is b:
+        return True
+    if isinstance(a, np.ndarray) or isinstance(b, np.ndarray):
+        if not (isinstance(a, np.ndarray) and isinstance(b, np.ndarray)):
+            return False
+        if a.shape != b.shape or a.dtype != b.dtype:
+            return False
+        if a.dtype == object:
+            return all(_param_values_equal(x, y) for x, y in zip(a.flat, b.flat))
+        try:
+            return bool(np.array_equal(a, b, equal_nan=True))
+        except TypeError:
+            return bool(np.array_equal(a, b))
+    if isinstance(a, (pd.Series, pd.DataFrame, pd.Index)) or isinstance(b, (pd.Series, pd.DataFrame, pd.Index)):
+        return type(a) is type(b) and bool(a.equals(b))
+    if isinstance(a, tuple) and isinstance(b, tuple):
+        return len(a) == len(b) and all(_param_values_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, list) and isinstance(b, list):
+        return len(a) == len(b) and all(_param_values_equal(x, y) for x, y in zip(a, b))
+    if isinstance(a, (float, np.floating)) and isinstance(b, (float, np.floating)):
+        if np.isnan(a) and np.isnan(b):
+            return True
+    if isinstance(a, (complex, np.complexfloating)) and isinstance(b, (complex, np.complexfloating)):
+        return _param_values_equal(a.real, b.real) and _param_values_equal(a.imag, b.imag)
+    if isinstance(a, np.datetime64) and isinstance(b, np.datetime64):
+        if np.isnat(a) and np.isnat(b):
+            return True
+    if isinstance(a, np.timedelta64) and isinstance(b, np.timedelta64):
+        if np.isnat(a) and np.isnat(b):
+            return True
+    try:
+        return bool(a == b)
+    except (TypeError, ValueError):
+        return False
+
+
+def _find_param_tuple_idx(
+    param_map: tp.Sequence[tp.Tuple[tp.Param, ...]],
+    param_tuple: tp.Tuple[tp.Param, ...],
+) -> int:
+    """Find the index of `param_tuple` in `param_map`."""
+    for idx, candidate in enumerate(param_map):
+        if len(candidate) == len(param_tuple) and all(
+            _param_values_equal(x, y) for x, y in zip(candidate, param_tuple)
+        ):
+            return idx
+    raise ValueError(f"{param_tuple} is not in list")
+
+
 def run_pipeline(
     num_ret_outputs: int,
     custom_func: tp.Callable,
@@ -1772,7 +1823,7 @@ def run_pipeline(
     def _use_raw(_raw):
         # Use raw results of previous run to build outputs
         _output_list, _param_map, _n_input_cols, _other_list = _raw
-        idxs = np.array([_param_map.index(param_tuple) for param_tuple in zip(*param_list)])
+        idxs = np.array([_find_param_tuple_idx(_param_map, param_tuple) for param_tuple in zip(*param_list)])
         _output_list = [
             np.hstack([o[:, idx * _n_input_cols : (idx + 1) * _n_input_cols] for idx in idxs]) for o in _output_list
         ]

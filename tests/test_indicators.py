@@ -1298,6 +1298,72 @@ class TestFactory:
         pd.testing.assert_frame_equal(ind3.out, ind3_2.out)
         pd.testing.assert_frame_equal(ind4.out, ind4_2.out)
 
+    def test_run_combs_and_use_raw_nan_and_array_params(self):
+        # OHLCSTX defaults include 0-D ndarray NaN (tp_stop=np.nan)
+        p = pd.Series([10.0, 11.0, 12.0, 11.0, 10.0])
+        entries = pd.Series([True, False, False, False, False])
+        ohlc_u = vbt.OHLCSTX.run_combs(entries, p, p + 1, p - 1, p, sl_stop=[0.1, 0.2], run_unique=True)
+        ohlc_f = vbt.OHLCSTX.run_combs(entries, p, p + 1, p - 1, p, sl_stop=[0.1, 0.2], run_unique=False)
+        for a, b in zip(ohlc_u, ohlc_f):
+            pd.testing.assert_series_equal(a.exits, b.exits)
+            pd.testing.assert_series_equal(a.stop_price, b.stop_price)
+
+        # LEXLB with multi-element per-column array-like parameters
+        df = pd.DataFrame({"a": [1.0, 2.0, 3.0, 2.0, 1.0], "b": [2.0, 3.0, 4.0, 3.0, 2.0]})
+        pos_ths = [np.array([0.1, 0.2]), np.array([0.3, 0.4]), np.array([0.5, 0.6])]
+        lex_u = vbt.LEXLB.run_combs(df, pos_th=pos_ths, neg_th=[0.1, 0.2, 0.3], run_unique=True)
+        lex_f = vbt.LEXLB.run_combs(df, pos_th=pos_ths, neg_th=[0.1, 0.2, 0.3], run_unique=False)
+        for a, b in zip(lex_u, lex_f):
+            pd.testing.assert_frame_equal(a.labels, b.labels)
+
+        # Scalar NaNs and array-like parameters (with NaNs and strings) via use_raw
+        F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
+        IndScalar = F.from_apply_func(lambda _ts, p1, p2: _ts * p1 + (0.0 if np.isnan(p2) else p2))
+        ind_u = IndScalar.run_combs(ts, [1, 2, 3], [float("nan"), float("nan"), float("nan")], run_unique=True)
+        ind_f = IndScalar.run_combs(ts, [1, 2, 3], [float("nan"), float("nan"), float("nan")], run_unique=False)
+        for a, b in zip(ind_u, ind_f):
+            pd.testing.assert_frame_equal(a.out, b.out)
+
+        raw_scalar = IndScalar.run(ts, [1, 2], [float("nan"), 0.5], return_raw=True)
+        pd.testing.assert_frame_equal(
+            IndScalar.run(ts, [1], [float("nan")], use_raw=raw_scalar).out,
+            IndScalar.run(ts, [1], [float("nan")]).out,
+        )
+        with pytest.raises(ValueError, match="is not in list"):
+            IndScalar.run(ts, [3], [float("nan")], use_raw=raw_scalar)
+
+        IndArr = F.from_apply_func(
+            lambda _ts, p1, p2: _ts + np.nansum(p1) + len(p2),
+            param_settings=dict(p1=dict(is_array_like=True), p2=dict(is_array_like=True)),
+        )
+        raw_arr = IndArr.run(
+            ts,
+            [np.array([1.0, np.nan]), np.array([1, 0], dtype=np.int64)],
+            [np.array(["a", "b"]), np.array(["c", "d"])],
+            return_raw=True,
+        )
+        pd.testing.assert_frame_equal(
+            IndArr.run(
+                ts,
+                [np.array([1.0, np.nan])],
+                [np.array(["a", "b"])],
+                use_raw=raw_arr,
+            ).out,
+            IndArr.run(
+                ts,
+                [np.array([1.0, np.nan])],
+                [np.array(["a", "b"])],
+            ).out,
+        )
+        # Dtype mismatch on ndarray must not falsely match
+        with pytest.raises(ValueError, match="is not in list"):
+            IndArr.run(
+                ts,
+                [np.array([True, False], dtype=bool)],
+                [np.array(["c", "d"])],
+                use_raw=raw_arr,
+            )
+
     def test_wrapper(self):
         F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
 
