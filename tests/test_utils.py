@@ -192,11 +192,33 @@ class TestConfig:
         assert cfg.readonly_
         assert cfg["b"].readonly_
 
+        dct = {"sub": {"a": 1}}
+        config.update_dict(dct, {"sub": {"a": 2, "extra": 99}, "other": 3}, nested=True, same_keys=True)
+        assert dct == {"sub": {"a": 2}}
+
+        dct = {"a": {"b": {"c": 1}}}
+        config.update_dict(dct, {"a": {"b": {"c": 2, "d": 3}, "e": 4}, "f": 5}, nested=True, same_keys=True)
+        assert dct == {"a": {"b": {"c": 2}}}
+
+        dct = {"sub": {"a": 1}}
+        config.update_dict(dct, {"sub": {"a": 2, "extra": 99}, "other": 3}, nested=False, same_keys=True)
+        assert dct == {"sub": {"a": 2, "extra": 99}}
+
     def test_merge_dicts(self):
         assert config.merge_dicts({"a": 1}, {"b": 2}) == {"a": 1, "b": 2}
         assert config.merge_dicts({"a": 1}, {"a": 2}) == {"a": 2}
         assert config.merge_dicts({"a": {"b": 2}}, {"a": {"c": 3}}) == {"a": {"b": 2, "c": 3}}
         assert config.merge_dicts({"a": {"b": 2}}, {"a": {"b": 3}}) == {"a": {"b": 3}}
+        assert config.merge_dicts({}, {"a": 1}, same_keys=True) == {}
+        assert config.merge_dicts({}, {"a": 1}, {"b": 2}, same_keys=True) == {}
+        assert config.merge_dicts(None, {"a": 1}, same_keys=True) == {}
+        assert config.merge_dicts(
+            {"sub": {"a": 1}},
+            {"sub": {"a": 2, "extra": 99}, "other": 3},
+            nested=True,
+            same_keys=True,
+        ) == {"sub": {"a": 2}}
+        assert config.merge_dicts({"a": 1}, {"a": 2, "b": 3}, {"a": 4, "c": 5}, same_keys=True) == {"a": 4}
 
         def init_configs(**kwargs):
             lists = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]
