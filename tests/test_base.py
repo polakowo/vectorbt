@@ -3494,6 +3494,21 @@ class TestAccessors:
         )
         pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2, 10, df4, keys=["a", "b", "c"]), target)
         pd.testing.assert_frame_equal(sr2.vbt.concat(10, df4, keys=["a", "b", "c"]), target)
+        # Single object
+        pd.testing.assert_frame_equal(df4.vbt.concat(), df4)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(df4), df4)
+        df4_keyed = pd.concat([df4], axis=1, keys=["k"])
+        pd.testing.assert_frame_equal(df4.vbt.concat(keys=["k"]), df4_keyed)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(df4, keys=["k"]), df4_keyed)
+        pd.testing.assert_frame_equal(sr2.vbt.concat(), sr2.to_frame())
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2), sr2.to_frame())
+        pd.testing.assert_frame_equal(
+            pd.Series([1, 2, 3]).vbt.concat(),
+            pd.DataFrame({0: pd.Series([1, 2, 3])}),
+        )
+        sr2_keyed = pd.concat([sr2.to_frame()], axis=1, keys=["k"])
+        pd.testing.assert_frame_equal(sr2.vbt.concat(keys=["k"]), sr2_keyed)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2, keys=["k"]), sr2_keyed)
 
     def test_apply_and_concat(self):
         def apply_func(i, x, y, c, d=1):
