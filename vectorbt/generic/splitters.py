@@ -81,6 +81,8 @@ def split_ranges_into_sets(
             for j, set_len in enumerate(_set_lens):
                 if 0 < set_len < 1:
                     set_len = math.floor(set_len * range_len)
+                if set_len < 0:
+                    raise ValueError(f"Set {j} in the range {i} has a negative length")
                 if set_len == 0:
                     raise ValueError(f"Set {j} in the range {i} is empty")
                 new_set_lens.append(set_len)

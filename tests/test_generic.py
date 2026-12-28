@@ -9,7 +9,7 @@ from sklearn.model_selection import TimeSeriesSplit
 
 import vectorbt as vbt
 from tests.utils import integer_diff
-from vectorbt.generic import dispatch, nb
+from vectorbt.generic import dispatch, nb, splitters
 
 seed = 42
 
@@ -1537,6 +1537,32 @@ class TestAccessors:
         for i, train_len in enumerate((2, 3)):
             assert train_indexes[i].equals(df.index[i : i + train_len])
             assert test_indexes[i].equals(df.index[i + train_len : i + 4])
+
+    @pytest.mark.parametrize(
+        "method, kwargs",
+        [
+            ("rolling_split", dict(window_len=3)),
+            ("range_split", dict(range_len=3)),
+            ("expanding_split", dict(min_len=3)),
+        ],
+    )
+    def test_split_rejects_negative_set_length(self, method, kwargs):
+        """A negative start would pull the final price into the first three-row window."""
+        prices = pd.Series([10, 20, 30, 40, 50, 60])
+        with pytest.raises(ValueError, match="negative"):
+            getattr(prices.vbt, method)(n=1, set_lens=(-1,), **kwargs)
+
+    @pytest.mark.parametrize("length", [-0.5, -1])
+    def test_split_rejects_negative_length_per_range(self, length):
+        """Yield the valid partition before rejecting a negative length in the next range."""
+        ranges = splitters.split_ranges_into_sets(
+            [0, 4], [3, 7], set_lens=[(0.25,), (1, length)], left_to_right=[False, True]
+        )
+        train, test = next(ranges)
+        np.testing.assert_array_equal(train, [0, 1, 2])
+        np.testing.assert_array_equal(test, [3])
+        with pytest.raises(ValueError, match="negative"):
+            next(ranges)
 
     def test_rolling_split(self):
         (df1, indexes1), (df2, indexes2), (df3, indexes3) = df["a"].vbt.rolling_split(
