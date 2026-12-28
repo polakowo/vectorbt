@@ -181,13 +181,15 @@ class GBMData(SyntheticData):
 
         `**kwargs` will override keyword arguments passed to `GBMData.download_symbol`."""
         download_kwargs = self.select_symbol_kwargs(symbol, self.download_kwargs)
-        download_kwargs["start"] = self.data[symbol].index[-1]
-        _ = download_kwargs.pop("S0", None)
-        S0 = self.data[symbol].iloc[-2]
+        symbol_data = self.data[symbol]
+        if len(symbol_data) > 0:
+            download_kwargs["start"] = symbol_data.index[-1]
+        if len(symbol_data) >= 2:
+            download_kwargs["S0"] = symbol_data.iloc[-2]
         _ = download_kwargs.pop("T", None)
         download_kwargs["seed"] = None
         kwargs = merge_dicts(download_kwargs, kwargs)
-        return self.download_symbol(symbol, S0=S0, **kwargs)
+        return self.download_symbol(symbol, **kwargs)
 
 
 class YFData(Data):
