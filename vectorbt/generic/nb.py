@@ -238,7 +238,7 @@ def _bshift_1d_nb(arr, n, fill_value):
     def impl(arr, n, fill_value):
         out = np.empty(arr.shape[0], dtype=dtype)
         for i in range(out.shape[0]):
-            if i + n <= out.shape[0] - 1:
+            if -i <= n < out.shape[0] - i:
                 out[i] = arr[i + n]
             else:
                 out[i] = fill_value
@@ -314,7 +314,7 @@ def _fshift_1d_nb(arr, n, fill_value):
     def impl(arr, n, fill_value):
         out = np.empty(arr.shape[0], dtype=dtype)
         for i in range(out.shape[0]):
-            if i - n >= 0:
+            if i - out.shape[0] < n <= i:
                 out[i] = arr[i - n]
             else:
                 out[i] = fill_value
