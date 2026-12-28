@@ -5866,9 +5866,10 @@ def fill_trade_record_nb(
 
 
 @njit(cache=True)
-def fill_entry_trades_in_position_nb(
+def fill_entry_trades_in_position_from_col_idxs_nb(
     order_records: tp.RecordArray,
-    col_map: tp.ColMap,
+    col_idxs: tp.Array1d,
+    col_start_idx: int,
     col: int,
     first_c: int,
     last_c: int,
@@ -5884,13 +5885,10 @@ def fill_entry_trades_in_position_nb(
     trade_records: tp.RecordArray,
     tidx: int,
 ) -> int:
-    """Fill entry trades located within a single position."""
-    col_idxs, col_lens = col_map
-    col_start_idxs = np.cumsum(col_lens) - col_lens
-
+    """Fill entry trades located within a single position using precomputed column indices."""
     # Iterate over orders located within a single position
     for c in range(first_c, last_c + 1):
-        oidx = col_idxs[col_start_idxs[col] + c]
+        oidx = col_idxs[col_start_idx + c]
         record = order_records[oidx]
         order_side = record["side"]
 
@@ -5933,6 +5931,49 @@ def fill_entry_trades_in_position_nb(
         tidx += 1
 
     return tidx
+
+
+@njit(cache=True)
+def fill_entry_trades_in_position_nb(
+    order_records: tp.RecordArray,
+    col_map: tp.ColMap,
+    col: int,
+    first_c: int,
+    last_c: int,
+    first_entry_size: float,
+    first_entry_fees: float,
+    exit_idx: int,
+    exit_size_sum: float,
+    exit_gross_sum: float,
+    exit_fees_sum: float,
+    direction: int,
+    status: int,
+    parent_id: int,
+    trade_records: tp.RecordArray,
+    tidx: int,
+) -> int:
+    """Fill entry trades located within a single position."""
+    col_idxs, col_lens = col_map
+    col_start_idx = np.sum(col_lens[:col])
+    return fill_entry_trades_in_position_from_col_idxs_nb(
+        order_records,
+        col_idxs,
+        col_start_idx,
+        col,
+        first_c,
+        last_c,
+        first_entry_size,
+        first_entry_fees,
+        exit_idx,
+        exit_size_sum,
+        exit_gross_sum,
+        exit_fees_sum,
+        direction,
+        status,
+        parent_id,
+        trade_records,
+        tidx,
+    )
 
 
 @njit(cache=True)
@@ -6015,11 +6056,12 @@ def get_entry_trades_nb(order_records: tp.RecordArray, close: tp.Array2d, col_ma
         col_len = col_lens[col]
         if col_len == 0:
             continue
+        col_start_idx = col_start_idxs[col]
         last_id = -1
         in_position = False
 
         for c in range(col_len):
-            oidx = col_idxs[col_start_idxs[col] + c]
+            oidx = col_idxs[col_start_idx + c]
             record = order_records[oidx]
 
             if record["id"] < last_id:
@@ -6075,9 +6117,10 @@ def get_entry_trades_nb(order_records: tp.RecordArray, close: tp.Array2d, col_ma
                     exit_fees_sum += order_fees
 
                     # Fill trade records
-                    tidx = fill_entry_trades_in_position_nb(
+                    tidx = fill_entry_trades_in_position_from_col_idxs_nb(
                         order_records,
-                        col_map,
+                        col_idxs,
+                        col_start_idx,
                         col,
                         first_c,
                         last_c,
@@ -6107,9 +6150,10 @@ def get_entry_trades_nb(order_records: tp.RecordArray, close: tp.Array2d, col_ma
                     exit_fees_sum += remaining_size / order_size * order_fees
 
                     # Fill trade records
-                    tidx = fill_entry_trades_in_position_nb(
+                    tidx = fill_entry_trades_in_position_from_col_idxs_nb(
                         order_records,
-                        col_map,
+                        col_idxs,
+                        col_start_idx,
                         col,
                         first_c,
                         last_c,
@@ -6150,9 +6194,10 @@ def get_entry_trades_nb(order_records: tp.RecordArray, close: tp.Array2d, col_ma
             exit_gross_sum += remaining_size * close[close.shape[0] - 1, col]
 
             # Fill trade records
-            tidx = fill_entry_trades_in_position_nb(
+            tidx = fill_entry_trades_in_position_from_col_idxs_nb(
                 order_records,
-                col_map,
+                col_idxs,
+                col_start_idx,
                 col,
                 first_c,
                 last_c,
