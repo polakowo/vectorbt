@@ -823,14 +823,51 @@ class TestConfig:
         cfg.reset()
         assert cfg == config.Config(dict(a=0, dct=dict(b=0)))
 
+    def test_pickleable_dict_non_string_keys(self):
+        class Lookup(config.PickleableDict):
+            pass
+
+        data = {"cash": 100, np.int64(1): "Long", ("A", 5): [2], pd.Timestamp("2025-01-01", tz="UTC"): "Short"}
+        restored = Lookup.loads(Lookup(data).dumps())
+        assert isinstance(restored, Lookup)
+        assert restored == data
+        assert list(restored) == list(data)
+        assert list(map(type, restored)) == list(map(type, data))
+        restored[("A", 5)].append(3)
+        assert data[("A", 5)] == [2]
+
+    @pytest.mark.parametrize("on_disk", [False, True])
+    def test_config_non_string_keys(self, tmp_path, on_disk):
+        child = config.Config({0: "Long", 1: "Short"}, as_attrs=False, readonly=True)
+        cfg = config.Config({("A", 5): child}, reset_dct={0: "Flat"}, as_attrs=False, frozen_keys=True)
+        if on_disk:
+            path = tmp_path / "config"
+            cfg.save(path)
+            restored = config.Config.load(path)
+        else:
+            restored = config.Config.loads(cfg.dumps())
+        assert restored == cfg
+        assert restored.frozen_keys_ and not restored.as_attrs_
+        assert isinstance(restored[("A", 5)], config.Config)
+        assert restored[("A", 5)].readonly_
+        assert restored.reset_dct_ == {0: "Flat"}
+        restored.reset()
+        assert dict(restored) == {0: "Flat"}
+
     @pytest.mark.parametrize("failure", ["missing", "unreadable", "corrupt", "nonmapping", "nested", "constructor"])
     def test_pickleable_dict_load_update_rejected(self, tmp_path, failure):
+        class Positions(config.PickleableDict):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, **kwargs)
+                if "cash" not in self:
+                    raise TypeError("Missing cash")
+
         path = tmp_path / "replacement"
         payloads = {
             "corrupt": b"!",
             "nonmapping": pickle.dumps([1, 2]),
             "nested": pickle.dumps({"child": config.DumpTuple(config.Pickleable, b"!")}),
-            "constructor": pickle.dumps({0: "non-string key"}),
+            "constructor": pickle.dumps({"positions": {}}),
         }
         errors = {
             "missing": FileNotFoundError,
@@ -848,7 +885,7 @@ class TestConfig:
         # Rejection at any load/reconstruction stage must retain the original values and references.
         units = [2]
         positions = {"A": units}
-        target = config.PickleableDict({"positions": positions, "cash": 100})
+        target = Positions({"positions": positions, "cash": 100})
         with pytest.raises(errors[failure]):
             target.load_update(path)
         assert target == {"positions": {"A": [2]}, "cash": 100}
