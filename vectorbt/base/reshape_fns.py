@@ -962,8 +962,8 @@ def unstack_to_df(
             column_levels = 1
 
     # Build new index and column hierarchies
-    new_index = index_fns.select_levels(arg.index, index_levels).unique()
-    new_columns = index_fns.select_levels(arg.index, column_levels).unique()
+    new_index = index_fns.select_levels(sr.index, index_levels).unique()
+    new_columns = index_fns.select_levels(sr.index, column_levels).unique()
 
     # Unstack and post-process
     unstacked = unstack_to_array(sr, levels=(index_levels, column_levels))
