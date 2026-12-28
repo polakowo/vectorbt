@@ -764,11 +764,15 @@ class Configured(Pickleable, Documented):
     @property
     def writeable_attrs(self) -> tp.Set[str]:
         """Set of writeable attributes that will be saved/copied along with the config."""
-        return {
-            base_cls.writeable_attrs.__get__(self)
-            for base_cls in self.__class__.__bases__
-            if isinstance(base_cls, Configured)
-        }
+        writeable_attrs: tp.Set[str] = set()
+        mro = self.__class__.__mro__
+        for base_cls in mro[mro.index(Configured) + 1 :]:
+            if "writeable_attrs" in base_cls.__dict__:
+                attr = base_cls.__dict__["writeable_attrs"]
+                if hasattr(attr, "__get__"):
+                    attr = attr.__get__(self, self.__class__)
+                writeable_attrs |= set(attr)
+        return writeable_attrs
 
     def replace(
         self: ConfiguredT,
