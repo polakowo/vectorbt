@@ -1637,8 +1637,10 @@ def run_pipeline(
         input_list = list(map(np.asarray, bc_input_list))
     if len(in_output_idxs) > 0:
         # Separate inputs and in-place outputs
-        in_output_list = input_list[-len(in_output_idxs) :]
+        bc_in_output_list = input_list[-len(in_output_idxs) :]
         input_list = input_list[: -len(in_output_idxs)]
+        for k, idx in enumerate(in_output_idxs):
+            in_output_list[idx] = bc_in_output_list[k]
 
     # Reshape input shape
     if input_shape is not None and not isinstance(input_shape, tuple):
@@ -1734,17 +1736,15 @@ def run_pipeline(
 
     # Prepare in-place outputs
     in_output_list_ready = []
-    j = 0
     for i in range(len(in_output_list)):
         if input_shape_2d is None:
             raise ValueError("input_shape is required when using in-place outputs")
         if i in in_output_idxs:
             # This in-place output has been already broadcast with inputs
-            in_output_wide = np.require(in_output_list[j], requirements="W")
+            in_output_wide = np.require(in_output_list[i], requirements="W")
             if not per_column:
                 # One per parameter combination
                 in_output_wide = reshape_fns.tile(in_output_wide, n_unique_param_values, axis=1)
-            j += 1
         else:
             # This in-place output hasn't been provided, so create empty
             _in_output_settings = in_output_settings if isinstance(in_output_settings, dict) else in_output_settings[i]

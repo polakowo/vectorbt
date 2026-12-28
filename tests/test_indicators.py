@@ -884,6 +884,103 @@ class TestFactory:
             target,
         )
 
+    def test_partial_in_outputs(self):
+        F = vbt.IndicatorFactory(
+            input_names=["ts"],
+            param_names=["p"],
+            output_names=["out"],
+            in_output_names=["in_out1", "in_out2", "in_out3"],
+        )
+        in_output_settings = {
+            "in_out1": {"dtype": np.int64},
+            "in_out2": {"dtype": np.float64},
+            "in_out3": {"dtype": np.int32},
+        }
+
+        def apply_func_mid_none(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:, 0] = p
+            in_out2[:] = p + 0.5
+            in_out3[:, 0] = p * 2
+            return ts * p
+
+        @njit
+        def apply_func_mid_none_nb(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:, 0] = p
+            in_out2[:] = p + 0.5
+            in_out3[:, 0] = p * 2
+            return ts * p
+
+        def apply_func_edges_none(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:] = p
+            in_out2[:, 0] = p + 0.5
+            in_out3[:] = p * 2
+            return ts * p
+
+        @njit
+        def apply_func_edges_none_nb(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:] = p
+            in_out2[:, 0] = p + 0.5
+            in_out3[:] = p * 2
+            return ts * p
+
+        cols = pd.MultiIndex.from_tuples(
+            [(0, "a"), (0, "b"), (0, "c"), (1, "a"), (1, "b"), (1, "c")], names=["custom_p", None]
+        )
+        target_io1_provided = pd.DataFrame(
+            np.tile([0, -1, -1, 1, -1, -1], (5, 1)).astype(np.int64), index=ts.index, columns=cols
+        )
+        target_io2_omitted = pd.DataFrame(
+            np.tile([0.5, 0.5, 0.5, 1.5, 1.5, 1.5], (5, 1)).astype(np.float64), index=ts.index, columns=cols
+        )
+        target_io3_provided = pd.DataFrame(
+            np.tile([0, -3, -3, 2, -3, -3], (5, 1)).astype(np.int32), index=ts.index, columns=cols
+        )
+        for ind in [
+            F.from_apply_func(apply_func_mid_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_mid_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1], in_out1=np.int64(-1), in_out2=None, in_out3=np.int32(-3))
+            pd.testing.assert_frame_equal(res.in_out1, target_io1_provided)
+            pd.testing.assert_frame_equal(res.in_out2, target_io2_omitted)
+            pd.testing.assert_frame_equal(res.in_out3, target_io3_provided)
+
+        target_io1_omitted = pd.DataFrame(
+            np.tile([0, 0, 0, 1, 1, 1], (5, 1)).astype(np.int64), index=ts.index, columns=cols
+        )
+        target_io2_provided = pd.DataFrame(
+            np.tile([0.5, -2.0, -2.0, 1.5, -2.0, -2.0], (5, 1)).astype(np.float64), index=ts.index, columns=cols
+        )
+        target_io3_omitted = pd.DataFrame(
+            np.tile([0, 0, 0, 2, 2, 2], (5, 1)).astype(np.int32), index=ts.index, columns=cols
+        )
+        for ind in [
+            F.from_apply_func(apply_func_edges_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_edges_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1], in_out1=None, in_out2=np.full(ts.shape, -2.0, dtype=np.float64), in_out3=None)
+            pd.testing.assert_frame_equal(res.in_out1, target_io1_omitted)
+            pd.testing.assert_frame_equal(res.in_out2, target_io2_provided)
+            pd.testing.assert_frame_equal(res.in_out3, target_io3_omitted)
+
+        per_col_cols = pd.MultiIndex.from_tuples([(0, "a"), (1, "b"), (2, "c")], names=["custom_p", None])
+        for ind in [
+            F.from_apply_func(apply_func_edges_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_edges_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1, 2], in_out1=None, in_out2=-2.0, in_out3=None, per_column=True)
+            pd.testing.assert_frame_equal(
+                res.in_out1,
+                pd.DataFrame(np.tile([0, 1, 2], (5, 1)).astype(np.int64), index=ts.index, columns=per_col_cols),
+            )
+            pd.testing.assert_frame_equal(
+                res.in_out2,
+                pd.DataFrame(np.tile([0.5, 1.5, 2.5], (5, 1)).astype(np.float64), index=ts.index, columns=per_col_cols),
+            )
+            pd.testing.assert_frame_equal(
+                res.in_out3,
+                pd.DataFrame(np.tile([0, 2, 4], (5, 1)).astype(np.int32), index=ts.index, columns=per_col_cols),
+            )
+
     def test_no_outputs(self):
         F = vbt.IndicatorFactory(param_names=["p"], in_output_names=["in_out"])
 

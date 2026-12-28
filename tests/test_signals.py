@@ -3952,6 +3952,26 @@ class TestGenerators:
                 ),
             ),
         )
+        ohlcstx_no_stop_type = vbt.OHLCSTX.run(
+            mask, price["open"], price["high"], price["low"], price["close"], sl_stop=0.1, stop_type=None
+        )
+        pd.testing.assert_frame_equal(ohlcstx_no_stop_type.exits, ohlcstx.exits)
+        pd.testing.assert_frame_equal(ohlcstx_no_stop_type.stop_price, ohlcstx.stop_price)
+        assert ohlcstx_no_stop_type._stop_type.dtype == np.int64
+        np.testing.assert_array_equal(
+            ohlcstx_no_stop_type.stop_type.values[ohlcstx.exits.values],
+            ohlcstx.stop_type.values[ohlcstx.exits.values],
+        )
+        ohlcstx_no_stop_price = vbt.OHLCSTX.run(
+            mask, price["open"], price["high"], price["low"], price["close"], sl_stop=0.1, stop_price=None
+        )
+        pd.testing.assert_frame_equal(ohlcstx_no_stop_price.exits, ohlcstx.exits)
+        pd.testing.assert_frame_equal(ohlcstx_no_stop_price.stop_type, ohlcstx.stop_type)
+        assert ohlcstx_no_stop_price._stop_price.dtype == np.float64
+        np.testing.assert_array_equal(
+            ohlcstx_no_stop_price.stop_price.values[ohlcstx.exits.values],
+            ohlcstx.stop_price.values[ohlcstx.exits.values],
+        )
         ohlcstx = vbt.OHLCSTX.run(
             mask,
             price["open"],
