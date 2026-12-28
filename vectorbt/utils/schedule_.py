@@ -55,7 +55,7 @@ class AsyncScheduler(Scheduler):
         if isinstance(ret, CancelJob) or ret is CancelJob:
             self.cancel_job(job)
 
-    def every(self, interval: int = 1) -> AsyncJob:
+    def every(self, interval: tp.Union[int, float] = 1) -> AsyncJob:
         """Schedule a new periodic job of type `AsyncJob`."""
         job = AsyncJob(interval, self)
         return job
@@ -105,7 +105,12 @@ class ScheduleManager:
         """Current async task."""
         return self._async_task
 
-    def every(self, *args, to: tp.Optional[int] = None, tags: tp.Optional[tp.Iterable[tp.Hashable]] = None) -> AsyncJob:
+    def every(
+        self,
+        *args,
+        to: tp.Optional[int] = None,
+        tags: tp.Optional[tp.MaybeIterable[tp.Hashable]] = None,
+    ) -> AsyncJob:
         """Create a new job that runs every `interval` units of time.
 
         `*args` can include at most four different arguments: `interval`, `unit`, `start_day`, and `at`,
@@ -211,6 +216,21 @@ class ScheduleManager:
         if unit is None and start_day is None:
             unit = "seconds"
 
+        if isinstance(interval, timedelta):
+            if interval <= timedelta(0):
+                raise ValueError("Interval must be positive")
+            unit_name = unit if unit is not None else "weeks"
+            if not unit_name.endswith("s"):
+                unit_name += "s"
+            unit_td = timedelta(**{unit_name: 1})
+            quotient, remainder = divmod(interval, unit_td)
+            if remainder == timedelta(0):
+                interval = int(quotient)
+            else:
+                interval = float(interval / unit_td)
+            if timedelta(**{unit_name: interval}) <= timedelta(0):
+                raise ValueError("Interval must be positive")
+
         job = self.scheduler.every(interval)
         if unit is not None:
             job = getattr(job, unit)
@@ -230,7 +250,7 @@ class ScheduleManager:
         if to is not None:
             job = job.to(to)
         if tags is not None:
-            if not isinstance(tags, tuple):
+            if isinstance(tags, (str, bytes)) or not checks.is_iterable(tags):
                 tags = (tags,)
             job = job.tag(*tags)
 
