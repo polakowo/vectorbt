@@ -831,7 +831,7 @@ def unstack_to_array(arg: tp.SeriesFrame, levels: tp.Optional[tp.MaybeLevelSeque
     if sr.index.duplicated().any():
         raise ValueError("Index contains duplicate entries, cannot reshape")
 
-    unique_idx_list = []
+    shape = []
     vals_idx_list = []
     if levels is None:
         levels = range(sr.index.nlevels)
@@ -839,14 +839,28 @@ def unstack_to_array(arg: tp.SeriesFrame, levels: tp.Optional[tp.MaybeLevelSeque
         levels = (levels,)
     for level in levels:
         vals = index_fns.select_levels(sr.index, level).to_numpy()
-        unique_vals = np.unique(vals)
-        unique_idx_list.append(unique_vals)
-        idx_map = dict(zip(unique_vals, range(len(unique_vals))))
-        vals_idx = list(map(lambda x: idx_map[x], vals))
+        vals_idx, unique_vals = pd.factorize(vals, sort=True, use_na_sentinel=True)
+        n_unique = len(unique_vals)
+        na_mask = vals_idx == -1
+        if na_mask.any():
+            vals_idx = np.where(na_mask, n_unique, vals_idx)
+            n_unique += 1
+        shape.append(n_unique)
         vals_idx_list.append(vals_idx)
 
-    a = np.full(list(map(len, unique_idx_list)), np.nan)
-    a[tuple(zip(vals_idx_list))] = sr.values
+    sr_values = sr.to_numpy()
+    if sr_values.dtype.kind in ("b", "i", "u", "f", "c"):
+        out_dtype = np.promote_types(sr_values.dtype, np.float64)
+        fill_value = np.nan
+    elif sr_values.dtype.kind in ("M", "m"):
+        out_dtype = sr_values.dtype
+        fill_value = "NaT"
+    else:
+        out_dtype = object
+        fill_value = np.nan
+
+    a = np.full(shape, fill_value, dtype=out_dtype)
+    a[tuple(vals_idx_list)] = sr_values
     return a
 
 
