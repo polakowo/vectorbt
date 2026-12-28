@@ -947,6 +947,104 @@ class TestConfig:
         assert new_h.my_attr == h.my_attr
         assert new_h.my_cfg == h.my_cfg
 
+    def test_configured_writeable_attrs(self, tmp_path):
+        class PlainBase(config.Configured):
+            pass
+
+        class PlainChild(PlainBase):
+            pass
+
+        assert config.Configured().writeable_attrs == set()
+        assert PlainBase().writeable_attrs == set()
+        assert PlainChild().writeable_attrs == set()
+
+        class MixinA:
+            @property
+            def writeable_attrs(self):
+                return {"attr_a"}
+
+        class MixinB:
+            @property
+            def writeable_attrs(self):
+                return {"attr_b"}
+
+        class PlainSetMixin:
+            writeable_attrs = {"attr_plain"}
+
+        class Combined(PlainBase, MixinA, MixinB, PlainSetMixin):
+            def __init__(self, x=1, **kwargs):
+                super().__init__(x=x, **kwargs)
+                self.attr_a = "a0"
+                self.attr_b = config.Config(dict(k=1))
+                self.attr_plain = "p0"
+
+        class SubCombined(Combined):
+            pass
+
+        assert Combined().writeable_attrs == {"attr_a", "attr_b", "attr_plain"}
+        assert SubCombined().writeable_attrs == {"attr_a", "attr_b", "attr_plain"}
+
+        obj = SubCombined(1)
+        obj.attr_a = "a1"
+        obj.attr_b["k"] = 2
+        obj.attr_plain = "p1"
+
+        copied = obj.copy()
+        assert copied == obj
+        assert copied != SubCombined(1)
+        assert copied.attr_a == "a1"
+        assert copied.attr_b == {"k": 2}
+        assert copied.attr_plain == "p1"
+
+        obj.save(tmp_path / "sub_combined")
+        loaded = SubCombined.load(tmp_path / "sub_combined")
+        assert loaded == obj
+        assert loaded != SubCombined(1)
+        assert loaded.attr_a == "a1"
+        assert loaded.attr_b == {"k": 2}
+        assert loaded.attr_plain == "p1"
+
+        class CoopSub(Combined):
+            @property
+            def writeable_attrs(self):
+                return super().writeable_attrs | {"attr_c"}
+
+        class CoopGrandChild(CoopSub):
+            pass
+
+        assert CoopSub().writeable_attrs == {"attr_a", "attr_b", "attr_plain", "attr_c"}
+        assert CoopGrandChild().writeable_attrs == {"attr_a", "attr_b", "attr_plain", "attr_c"}
+
+        class Left(config.Configured):
+            @property
+            def writeable_attrs(self):
+                return super().writeable_attrs | {"left"}
+
+        class Right(config.Configured):
+            @property
+            def writeable_attrs(self):
+                return super().writeable_attrs | {"right"}
+
+        class Diamond(Left, Right):
+            pass
+
+        assert Diamond().writeable_attrs == {"left", "right"}
+
+        pf = vbt.Portfolio.from_holding(pd.Series([1.0, 2.0, 3.0]))
+        assert pf.writeable_attrs == {"_metrics", "_subplots"}
+        pf_mod = pf.copy()
+        pf_mod.metrics["custom_metric"] = dict(title="Custom", calc_func=lambda self: 1)
+        pf_mod.subplots["custom_subplot"] = dict(title="Custom")
+        assert pf_mod != pf
+        pf_copied = pf_mod.copy()
+        assert pf_copied == pf_mod
+        assert "custom_metric" in pf_copied.metrics
+        assert "custom_subplot" in pf_copied.subplots
+        pf_loaded = vbt.Portfolio.loads(pf_mod.dumps())
+        assert pf_loaded == pf_mod
+        assert "custom_metric" in pf_loaded.metrics
+        assert "custom_subplot" in pf_loaded.subplots
+
 
 # ############# decorators.py ############# #
 
