@@ -3043,6 +3043,8 @@ Other keyword arguments are passed to `vectorbt.indicators.factory.run_pipeline`
 
                 if _hide_params is None:
                     _hide_params = []
+                else:
+                    _hide_params = list(_hide_params)
                 if _short_names is None:
                     _short_names = [f"{short_name}_{str(i + 1)}" for i in range(_r)]
 
@@ -3053,8 +3055,8 @@ Other keyword arguments are passed to `vectorbt.indicators.factory.run_pipeline`
 
                 # Hide params
                 for i, pname in enumerate(param_names):
-                    if _hide_default and isinstance(param_list[i], Default):
-                        if pname not in _hide_params:
+                    if isinstance(param_list[i], Default):
+                        if _hide_default and pname not in _hide_params:
                             _hide_params.append(pname)
                         param_list[i] = param_list[i].value
                 checks.assert_len_equal(param_list, param_names)
