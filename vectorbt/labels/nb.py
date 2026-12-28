@@ -187,6 +187,23 @@ def bn_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d) -> tp.Array
 
 
 @njit(cache=True)
+def _signed_diff_nb(a: tp.Scalar, b: tp.Scalar) -> tp.Scalar:
+    """Compute `a - b` without overflowing signed or underflowing unsigned integer subtraction."""
+    signed_types = (np.int8, np.int16, np.int32, np.int64)
+    unsigned_types = (np.uint8, np.uint16, np.uint32, np.uint64)
+    if isinstance(a, signed_types) and isinstance(b, signed_types):
+        # Flipping the sign bit maps signed order to uint64 order without losing unit differences.
+        unsigned_a = np.uint64(np.int64(a)) ^ np.uint64(1 << 63)
+        unsigned_b = np.uint64(np.int64(b)) ^ np.uint64(1 << 63)
+        return float(unsigned_a - unsigned_b) if unsigned_a >= unsigned_b else -float(unsigned_b - unsigned_a)
+    if isinstance(a, unsigned_types) and isinstance(b, unsigned_types):
+        unsigned_a = np.uint64(a)
+        unsigned_b = np.uint64(b)
+        return float(unsigned_a - unsigned_b) if unsigned_a >= unsigned_b else -float(unsigned_b - unsigned_a)
+    return a - b
+
+
+@njit(cache=True)
 def bn_cont_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d) -> tp.Array2d:
     """Normalize each range between two extrema between 0 (will go up) and 1 (will go down)."""
     out = np.full_like(close, np.nan, dtype=np.float64)
@@ -202,7 +219,11 @@ def bn_cont_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d) -> tp.
 
             _min = np.min(close[prev_i : next_i + 1, col])
             _max = np.max(close[prev_i : next_i + 1, col])
-            out[prev_i:next_i, col] = 1 - (close[prev_i:next_i, col] - _min) / (_max - _min)
+            span = _signed_diff_nb(_max, _min)
+            if span == 0:
+                continue
+            for i in range(prev_i, next_i):
+                out[i, col] = 1 - _signed_diff_nb(close[i, col], _min) / span
 
     return out
 
@@ -277,11 +298,7 @@ def pct_trend_labels_nb(close: tp.Array2d, local_extrema: tp.Array2d, normalize:
             normalize_up = normalize and target > close[prev_i, col]
             for i in range(prev_i, next_i):
                 current = close[i, col]
-                if isinstance(current, (np.uint8, np.uint16, np.uint32, np.uint64)) and target < current:
-                    # Subtract before converting to float to preserve single ticks in large unsigned prices.
-                    delta = -float(current - target)
-                else:
-                    delta = target - current
+                delta = _signed_diff_nb(target, current)
                 out[i, col] = delta / (target if normalize_up else current)
 
     return out

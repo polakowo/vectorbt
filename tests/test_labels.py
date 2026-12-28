@@ -432,6 +432,62 @@ class TestGenerators:
         labels = vbt.labels.nb.pct_trend_labels_nb(close, extrema, False)
         np.testing.assert_allclose(labels[:, 0], [-1 / (base + 1), 1 / base, np.nan])
 
+    @pytest.mark.parametrize(
+        "dtype, values",
+        [
+            (np.int8, [-100, 0, 100]),
+            (np.int16, [-20000, 0, 20000]),
+            (np.int32, [-(2**30) - 10, 0, 2**30 + 10]),
+            (np.int64, [-(2**62) - 10, 0, 2**62 + 10]),
+            (np.int64, [np.iinfo(np.int64).min, 0, np.iinfo(np.int64).max]),
+        ],
+    )
+    def test_bn_cont_trend_labels_signed_int_overflow(self, dtype, values):
+        extrema = np.array([-1, 0, 1], dtype=np.int64)[:, None]
+        up = np.array(values, dtype=dtype)[:, None]
+        down = np.array(values[::-1], dtype=dtype)[:, None]
+        np.testing.assert_allclose(vbt.labels.nb.bn_cont_trend_labels_nb(up, extrema)[:, 0], [1.0, 0.5, np.nan])
+        np.testing.assert_allclose(vbt.labels.nb.bn_cont_trend_labels_nb(down, -extrema)[:, 0], [0.0, 0.5, np.nan])
+
+    @pytest.mark.parametrize("dtype", [np.int64, np.float64])
+    def test_bn_cont_trend_labels_constant_range(self, dtype):
+        close = np.array([5, 5], dtype=dtype)[:, None]
+        extrema = np.array([1, -1], dtype=np.int64)[:, None]
+        labels = vbt.labels.nb.bn_cont_trend_labels_nb(close, extrema)[:, 0]
+        assert np.all(np.isnan(labels))
+
+    @pytest.mark.parametrize(
+        "dtype, low, high",
+        [
+            (np.int8, -100, 100),
+            (np.int16, -20000, 20000),
+            (np.int32, -(2**30) - 10, 2**30 + 10),
+            (np.int64, -(2**62) - 10, 2**62 + 10),
+        ],
+    )
+    def test_pct_trend_labels_signed_int_overflow(self, dtype, low, high):
+        up = np.array([low, high], dtype=dtype)[:, None]
+        down = np.array([high, low], dtype=dtype)[:, None]
+        extrema = np.array([-1, 1], dtype=np.int64)[:, None]
+
+        np.testing.assert_allclose(vbt.labels.nb.pct_trend_labels_nb(up, extrema, False)[:, 0], [-2.0, np.nan])
+        np.testing.assert_allclose(vbt.labels.nb.pct_trend_labels_nb(up, extrema, True)[:, 0], [2.0, np.nan])
+        np.testing.assert_allclose(vbt.labels.nb.pct_trend_labels_nb(down, -extrema, False)[:, 0], [-2.0, np.nan])
+        np.testing.assert_allclose(vbt.labels.nb.pct_trend_labels_nb(down, -extrema, True)[:, 0], [-2.0, np.nan])
+
+    @pytest.mark.parametrize("base", [2**53, -(2**53) - 2])
+    def test_TRENDLB_signed_tick_precision(self, base):
+        close = np.array([base, base + 1, base + 2], dtype=np.int64)[:, None]
+        extrema = np.array([-1, 0, 1], dtype=np.int64)[:, None]
+        np.testing.assert_allclose(vbt.labels.nb.bn_cont_trend_labels_nb(close, extrema)[:, 0], [1.0, 0.5, np.nan])
+
+        close_pct = np.array([base + 1, base, base + 1], dtype=np.int64)[:, None]
+        extrema_pct = np.array([1, -1, 1], dtype=np.int64)[:, None]
+        np.testing.assert_allclose(
+            vbt.labels.nb.pct_trend_labels_nb(close_pct, extrema_pct, False)[:, 0],
+            [-1 / (base + 1), 1 / base, np.nan],
+        )
+
     def test_BOLB(self):
         pd.testing.assert_frame_equal(
             vbt.BOLB.run(close_ts, window=1, pos_th=pos_ths, neg_th=neg_ths).labels,
