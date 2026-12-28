@@ -89,6 +89,8 @@ def apply_and_concat_one_nb(n: int, apply_func_nb: tp.Callable, *args) -> tp.Arr
         * `*args` must be Numba-compatible
         * No support for `**kwargs`
     """
+    if n <= 0:
+        raise ValueError("n must be greater than 0")
     output_0 = to_2d_one_nb(apply_func_nb(0, *args))
     output = np.empty((output_0.shape[0], n * output_0.shape[1]), dtype=output_0.dtype)
     for i in range(n):
@@ -142,6 +144,8 @@ def apply_and_concat_multiple_nb(n: int, apply_func_nb: tp.Callable, *args) -> t
         * `*args` must be Numba-compatible
         * No support for `**kwargs`
     """
+    if n <= 0:
+        raise ValueError("n must be greater than 0")
     outputs = list()
     outputs_0 = to_2d_multiple_nb(apply_func_nb(0, *args))
     for j in range(len(outputs_0)):
