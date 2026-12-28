@@ -1329,6 +1329,43 @@ class TestAccessors:
         with pytest.raises(Exception):
             pd.DataFrame.vbt.signals.generate_random((5, 3))
 
+    @pytest.mark.parametrize("entry_wait,exit_wait", [(1, 1), (2, 1), (1, 2), (0, 1), (1, 0), (2, 2)])
+    def test_generate_random_both_zero_and_negative_n(self, test_engine, entry_wait, exit_wait):
+        en, ex = pd.Series.vbt.signals.generate_random_both(
+            10, n=0, entry_wait=entry_wait, exit_wait=exit_wait, seed=seed, engine=test_engine
+        )
+        assert not en.any()
+        assert not ex.any()
+
+        en, ex = pd.DataFrame.vbt.signals.generate_random_both(
+            (10, 3), n=[0, 1, 2], entry_wait=entry_wait, exit_wait=exit_wait, seed=seed, engine=test_engine
+        )
+        np.testing.assert_array_equal(en.sum(axis=0).to_numpy(), [0, 1, 2])
+        np.testing.assert_array_equal(ex.sum(axis=0).to_numpy(), [0, 1, 2])
+        for col in range(3):
+            en_idxs = np.flatnonzero(en.iloc[:, col].to_numpy())
+            ex_idxs = np.flatnonzero(ex.iloc[:, col].to_numpy())
+            assert len(en_idxs) == len(ex_idxs) == col
+            for j in range(len(en_idxs)):
+                assert ex_idxs[j] - en_idxs[j] >= exit_wait
+                if j + 1 < len(en_idxs):
+                    assert en_idxs[j + 1] - ex_idxs[j] >= entry_wait
+
+        en_empty, ex_empty = pd.DataFrame.vbt.signals.generate_random_both(
+            (0, 2), n=[0, 0], entry_wait=entry_wait, exit_wait=exit_wait, seed=seed, engine=test_engine
+        )
+        assert en_empty.shape == (0, 2)
+        assert ex_empty.shape == (0, 2)
+
+        with pytest.raises(ValueError, match="non-negative"):
+            pd.Series.vbt.signals.generate_random_both(
+                10, n=-1, entry_wait=entry_wait, exit_wait=exit_wait, seed=seed, engine=test_engine
+            )
+        with pytest.raises(ValueError, match="non-negative"):
+            pd.DataFrame.vbt.signals.generate_random_both(
+                (10, 3), n=[1, -1, 0], entry_wait=entry_wait, exit_wait=exit_wait, seed=seed, engine=test_engine
+            )
+
     def test_generate_random_exits(self):
         pd.testing.assert_series_equal(
             mask["a"].vbt.signals.generate_random_exits(seed=seed, engine="numba"),
@@ -3412,6 +3449,20 @@ class TestGenerators:
                 columns=pd.Index([1, 2, 3], dtype="int64", name="randnx_n"),
             ),
         )
+
+    def test_RANDNX_zero_and_negative_n(self, test_engine):
+        randnx_zero = vbt.RANDNX.run(n=0, input_shape=(10,), entry_wait=2, exit_wait=1, seed=seed, engine=test_engine)
+        assert not randnx_zero.entries.any()
+        assert not randnx_zero.exits.any()
+
+        randnx = vbt.RANDNX.run(
+            n=[0, 1, 2], input_shape=(10,), entry_wait=2, exit_wait=1, seed=seed, engine=test_engine
+        )
+        np.testing.assert_array_equal(randnx.entries.sum(axis=0).to_numpy(), [0, 1, 2])
+        np.testing.assert_array_equal(randnx.exits.sum(axis=0).to_numpy(), [0, 1, 2])
+
+        with pytest.raises(ValueError, match="non-negative"):
+            vbt.RANDNX.run(n=-1, input_shape=(10,), entry_wait=2, exit_wait=1, seed=seed, engine=test_engine)
 
     def test_RPROB(self):
         rprob = vbt.RPROB.run(prob=1, input_shape=(5,), seed=seed, engine="numba")
