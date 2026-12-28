@@ -1313,14 +1313,57 @@ class TestIndexFns:
             index_fns.drop_levels(multi_i, "i8"), pd.Index(["x7", "y7", "z7"], dtype="object", name="i7")
         )
         pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, "i9", strict=False), multi_i)
-        with pytest.raises(Exception):
+        with pytest.raises(KeyError):
             _ = index_fns.drop_levels(multi_i, "i9")
         pd.testing.assert_index_equal(
             index_fns.drop_levels(multi_i, ["i7", "i8"], strict=False),  # won't do anything
             pd.MultiIndex.from_tuples([("x7", "x8"), ("y7", "y8"), ("z7", "z8")], names=["i7", "i8"]),
         )
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             _ = index_fns.drop_levels(multi_i, ["i7", "i8"])
+
+        # Negative level indices
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, -2, strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, -2, strict=True),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, -3, strict=False), multi_i)
+        with pytest.raises(IndexError):
+            _ = index_fns.drop_levels(multi_i, -3, strict=True)
+        multi_i3 = pd.MultiIndex.from_tuples([(1, 2, 3), (4, 5, 6)], names=["a", "b", "c"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i3, -2, strict=False),
+            pd.MultiIndex.from_tuples([(1, 3), (4, 6)], names=["a", "c"]),
+        )
+
+        # Aliased integer position and level name referring to the same level
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, [0, "i7"], strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, [-2, "i7"], strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, [-1, "i7"], strict=False), multi_i)
+        with pytest.raises(ValueError):
+            _ = index_fns.drop_levels(multi_i, [0, "i7"], strict=True)
+
+        # Duplicate level names
+        dup_i3 = pd.MultiIndex.from_tuples([(1, 2, 3), (4, 5, 6)], names=["a", "a", "b"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(dup_i3, "a", strict=False),
+            pd.Index([3, 6], name="b"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(dup_i3, ["a", "b"], strict=False), dup_i3)
+        with pytest.raises(ValueError):
+            _ = index_fns.drop_levels(dup_i3, "a", strict=True)
+        dup_i2 = pd.MultiIndex.from_tuples([(1, 2), (3, 4)], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_levels(dup_i2, "a", strict=False), dup_i2)
 
     def test_rename_levels(self):
         i = pd.Index([1, 2, 3], name="i")
