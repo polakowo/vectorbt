@@ -900,7 +900,7 @@ Expectancy                                     0.672158
 Sharpe Ratio                                  -9.504742  << here
 Calmar Ratio                                   0.460573  << here
 Omega Ratio                                    0.233279  << here
-Sortino Ratio                                -18.763407  << here
+Sortino Ratio                                  0.291972  << here
 Name: 10, dtype: object
 ```
 
