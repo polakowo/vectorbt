@@ -1854,6 +1854,8 @@ class TestFactory:
         expected_attrs.extend(
             [
                 "__class__",
+                "__copy__",
+                "__deepcopy__",
                 "__delattr__",
                 "__dict__",
                 "__dir__",
