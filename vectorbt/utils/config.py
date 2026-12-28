@@ -638,6 +638,8 @@ class Config(PickleableDict, Documented):
 
     def to_dict(self, nested: tp.Optional[bool] = None) -> dict:
         """Convert to dict."""
+        if nested is None:
+            nested = self.nested_
         return convert_to_dict(self, nested=nested)
 
     def reset(self, force: bool = False, **reset_dct_copy_kwargs) -> None:

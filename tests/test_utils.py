@@ -805,6 +805,37 @@ class TestConfig:
         assert isinstance(_cfg["dct"]["dct"], config.Config)
         assert not _cfg["dct"]["dct"].readonly_
 
+    def test_config_to_dict(self):
+        cfg = config.Config(
+            dict(a=config.Config(dict(b=config.Config(dict(c=1))))),
+            nested=True,
+        )
+        dct = cfg.to_dict()
+        assert type(dct) is dict
+        assert type(dct["a"]) is dict
+        assert type(dct["a"]["b"]) is dict
+        assert dct == dict(a=dict(b=dict(c=1)))
+
+        dct_shallow = cfg.to_dict(nested=False)
+        assert type(dct_shallow) is dict
+        assert isinstance(dct_shallow["a"], config.Config)
+        assert isinstance(dct_shallow["a"]["b"], config.Config)
+        assert dct_shallow == dict(a=config.Config(dict(b=config.Config(dict(c=1)))))
+
+        flat_cfg = config.Config(
+            dict(a=config.Config(dict(b=1))),
+            nested=False,
+        )
+        flat_dct = flat_cfg.to_dict()
+        assert type(flat_dct) is dict
+        assert isinstance(flat_dct["a"], config.Config)
+        assert flat_dct == dict(a=config.Config(dict(b=1)))
+
+        nested_dct = flat_cfg.to_dict(nested=True)
+        assert type(nested_dct) is dict
+        assert type(nested_dct["a"]) is dict
+        assert nested_dct == dict(a=dict(b=1))
+
     def test_config_reset(self):
         cfg = config.Config(dict(a=0, dct=dict(b=0)), copy_kwargs=dict(copy_mode="shallow"))
         cfg["a"] = 1
