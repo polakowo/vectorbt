@@ -124,7 +124,9 @@ def to_dict(arg: tp.ArrayLike, orient: str = "dict") -> dict:
     arg = to_pd_array(arg)
     if orient == "index_series":
         return {arg.index[i]: arg.iloc[i] for i in range(len(arg.index))}
-    return arg.to_dict(orient)
+    if checks.is_series(arg):
+        return arg.to_dict()
+    return arg.to_dict(orient=orient)
 
 
 def repeat(arg: tp.ArrayLike, n: int, axis: int = 1, raw: bool = False) -> tp.AnyArray:
