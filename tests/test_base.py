@@ -2276,6 +2276,138 @@ class TestReshapeFns:
             ),
         )
 
+    def test_unstack_to_array_nan_levels(self):
+        # Distinct NaN values in numeric, string/object, and datetime levels map to a single trailing slot.
+        idx_float_nan = pd.MultiIndex.from_arrays([[2.0, float("nan"), 1.0, float("nan")], ["b", "a", "a", "b"]])
+        sr_float_nan = pd.Series([10, 20, 30, 40], index=idx_float_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_float_nan),
+            np.asarray(
+                [
+                    [30.0, np.nan],
+                    [np.nan, 10.0],
+                    [20.0, 40.0],
+                ]
+            ),
+        )
+
+        idx_str_nan = pd.MultiIndex.from_arrays([["b", np.nan, "a", np.nan], [1, 1, 2, 2]])
+        sr_str_nan = pd.Series([1, 2, 3, 4], index=idx_str_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_str_nan),
+            np.asarray(
+                [
+                    [np.nan, 3.0],
+                    [1.0, np.nan],
+                    [2.0, 4.0],
+                ]
+            ),
+        )
+
+        idx_obj_float_nan = pd.MultiIndex.from_arrays(
+            [pd.Index([2.0, float("nan"), 1.0, float("nan")], dtype=object), ["a", "a", "b", "b"]]
+        )
+        sr_obj_float_nan = pd.Series([1, 2, 3, 4], index=idx_obj_float_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_obj_float_nan),
+            np.asarray(
+                [
+                    [np.nan, 3.0],
+                    [1.0, np.nan],
+                    [2.0, 4.0],
+                ]
+            ),
+        )
+
+        idx_dt_nat = pd.MultiIndex.from_arrays(
+            [pd.DatetimeIndex(["2026-01-02", "NaT", "2026-01-01"]), ["a", "b", "a"]]
+        )
+        sr_dt_nat = pd.Series([1, 2, 3], index=idx_dt_nat)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_dt_nat),
+            np.asarray(
+                [
+                    [3.0, np.nan],
+                    [1.0, np.nan],
+                    [np.nan, 2.0],
+                ]
+            ),
+        )
+
+        idx_all_nan = pd.MultiIndex.from_arrays([[np.nan, np.nan], ["b", "a"]])
+        sr_all_nan = pd.Series([1, 2], index=idx_all_nan)
+        np.testing.assert_array_equal(reshape_fns.unstack_to_array(sr_all_nan), np.asarray([[2.0, 1.0]]))
+
+    def test_unstack_to_array_dtypes(self):
+        idx = pd.MultiIndex.from_arrays([[1, 1, 2], ["a", "b", "a"]])
+
+        # Default string dtype and explicit object dtype.
+        for sr_str in (
+            pd.Series(["x", "y", "z"], index=idx),
+            pd.Series(["x", "y", "z"], index=idx, dtype=object),
+        ):
+            res = reshape_fns.unstack_to_array(sr_str)
+            assert res.dtype == object
+            assert res.shape == (2, 2)
+            assert res[0, 0] == "x"
+            assert res[0, 1] == "y"
+            assert res[1, 0] == "z"
+            assert pd.isna(res[1, 1])
+
+        # Combined: object values with NaN in a MultiIndex level.
+        idx_nan = pd.MultiIndex.from_arrays([[1.0, np.nan, 2.0], ["a", "b", "a"]])
+        sr_combo = pd.Series(["first", ("nested", 2), "third"], index=idx_nan, dtype=object)
+        res_combo = reshape_fns.unstack_to_array(sr_combo)
+        assert res_combo.dtype == object
+        assert res_combo.shape == (3, 2)
+        assert res_combo[0, 0] == "first"
+        assert pd.isna(res_combo[0, 1])
+        assert res_combo[1, 0] == "third"
+        assert pd.isna(res_combo[1, 1])
+        assert pd.isna(res_combo[2, 0])
+        assert res_combo[2, 1] == ("nested", 2)
+
+        # Numeric and bool inputs remain float64.
+        for sr_num, expected in (
+            (pd.Series([1, 2, 3], index=idx, dtype="int32"), np.array([[1.0, 2.0], [3.0, np.nan]])),
+            (pd.Series([1.5, 2.5, 3.5], index=idx, dtype="float32"), np.array([[1.5, 2.5], [3.5, np.nan]])),
+            (pd.Series([True, False, True], index=idx, dtype="bool"), np.array([[1.0, 0.0], [1.0, np.nan]])),
+        ):
+            res_num = reshape_fns.unstack_to_array(sr_num)
+            assert res_num.dtype == np.float64
+            np.testing.assert_array_equal(res_num, expected)
+
+        # Complex inputs preserve imaginary part.
+        sr_complex = pd.Series([1 + 2j, 3 + 4j, 5 + 6j], index=idx, dtype="complex128")
+        res_complex = reshape_fns.unstack_to_array(sr_complex)
+        assert res_complex.dtype == np.complex128
+        np.testing.assert_array_equal(res_complex, np.array([[1 + 2j, 3 + 4j], [5 + 6j, np.nan + 0j]]))
+
+        # Datetime and timedelta inputs preserve native dtypes with NaT fill.
+        dt_vals = pd.date_range("2020-01-01", periods=3)
+        sr_dt = pd.Series(dt_vals, index=idx)
+        res_dt = reshape_fns.unstack_to_array(sr_dt)
+        assert res_dt.dtype == sr_dt.to_numpy().dtype
+        np.testing.assert_array_equal(
+            res_dt,
+            np.array([[dt_vals[0], dt_vals[1]], [dt_vals[2], "NaT"]], dtype=sr_dt.to_numpy().dtype),
+        )
+
+        td_vals = pd.to_timedelta(["1D", "2D", "3D"])
+        sr_td = pd.Series(td_vals, index=idx)
+        res_td = reshape_fns.unstack_to_array(sr_td)
+        assert res_td.dtype == sr_td.to_numpy().dtype
+        np.testing.assert_array_equal(
+            res_td,
+            np.array([[td_vals[0], td_vals[1]], [td_vals[2], "NaT"]], dtype=sr_td.to_numpy().dtype),
+        )
+
+        # Empty MultiIndex Series.
+        empty_idx = pd.MultiIndex.from_arrays([pd.Index([], dtype=float), pd.Index([], dtype=str)])
+        res_empty = reshape_fns.unstack_to_array(pd.Series([], index=empty_idx, dtype=float))
+        assert res_empty.shape == (0, 0)
+        assert res_empty.dtype == np.float64
+
     def test_make_symmetric(self):
         pd.testing.assert_frame_equal(
             reshape_fns.make_symmetric(sr2),
