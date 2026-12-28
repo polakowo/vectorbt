@@ -2935,7 +2935,7 @@ class IndicatorFactory:
                 output_list,
                 new_param_list,
                 mapper_list,
-                short_name,
+                _short_name,
                 tuple(level_names),
             )
             if len(other_list) > 0:
