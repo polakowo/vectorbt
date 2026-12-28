@@ -1606,6 +1606,30 @@ class TestFactory:
         assert obj.p1_list == [0, 1]
         assert obj.p2_list == [2, 2]
 
+    def test_short_name(self):
+        ma_default = vbt.MA.run(ts["a"], window=2)
+        assert ma_default.short_name == "ma"
+        assert ma_default.level_names == ("ma_window", "ma_ewm")
+
+        ma_fast = vbt.MA.run(ts["a"], window=2, short_name="fast")
+        assert ma_fast.short_name == "fast"
+        assert ma_fast.level_names == ("fast_window", "fast_ewm")
+
+        for run_unique in (False, True):
+            fast, slow = vbt.MA.run_combs(
+                ts["a"], window=[2, 3], short_names=["fast", "slow"], run_unique=run_unique
+            )
+            assert fast.short_name == "fast"
+            assert slow.short_name == "slow"
+            assert fast.level_names == ("fast_window", "fast_ewm")
+            assert slow.level_names == ("slow_window", "slow_ewm")
+
+            ma1, ma2 = vbt.MA.run_combs(ts["a"], window=[2, 3], run_unique=run_unique)
+            assert ma1.short_name == "ma_1"
+            assert ma2.short_name == "ma_2"
+            assert ma1.level_names == ("ma_1_window", "ma_1_ewm")
+            assert ma2.level_names == ("ma_2_window", "ma_2_ewm")
+
     @pytest.mark.parametrize("test_attr", ["ts1", "ts2", "o1", "o2", "in_o1", "in_o2", "co1", "co2"])
     def test_indexing(self, test_attr):
         obj = (
