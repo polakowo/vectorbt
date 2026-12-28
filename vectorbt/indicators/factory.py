@@ -3095,7 +3095,7 @@ Other keyword arguments are passed to `vectorbt.indicators.factory.run_pipeline`
                     instances.append(
                         cls._run(
                             *input_list,
-                            *zip(*param_list),
+                            *map(list, zip(*param_list)),  # a tuple would be a single value if is_tuple=True
                             *in_output_list,
                             *args,
                             short_name=_short_names[i],
