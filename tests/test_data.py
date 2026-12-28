@@ -1368,16 +1368,30 @@ def download_binance_symbol(client, **kwargs):
 
 
 class TestBinanceData:
+    @pytest.mark.parametrize("klines_type", ["spot", "futures"])
+    def test_single_kline_pages(self, klines_type):
+        rows = binance_klines(5)
+        client = FakeBinanceClient(get_klines=rows, futures_klines=rows)
+        df = download_binance_symbol(
+            client,
+            klines_type=klines_type,
+            start=pd.Timestamp(rows[1][0], unit="ms", tz="UTC"),
+            end=pd.Timestamp(rows[4][0], unit="ms", tz="UTC"),
+            limit=1,
+        )
+        # The start candle is included and the candle opening at end is excluded.
+        np.testing.assert_array_equal(df["Open"].values, [101.0, 102.0, 103.0])
+
     def test_download_symbol_spot_default(self):
         client = FakeBinanceClient(get_klines=binance_klines(3))
         df = download_binance_symbol(client)
         end_ms = int(binance_end.timestamp() * 1000)
-        # Without klines_type, requests stay on the spot endpoint with the same probe and pagination as before.
+        # After the probe, each page starts one millisecond past the last open time.
         assert client.calls == [
             ("get_klines", dict(interval="1m", limit=1, startTime=0, endTime=None)),
             ("get_klines", dict(interval="1m", limit=2, startTime=binance_start_ms, endTime=end_ms)),
-            ("get_klines", dict(interval="1m", limit=2, startTime=binance_start_ms + 60_000, endTime=end_ms)),
-            ("get_klines", dict(interval="1m", limit=2, startTime=binance_start_ms + 120_000, endTime=end_ms)),
+            ("get_klines", dict(interval="1m", limit=2, startTime=binance_start_ms + 60_001, endTime=end_ms)),
+            ("get_klines", dict(interval="1m", limit=2, startTime=binance_start_ms + 120_001, endTime=end_ms)),
         ]
         assert list(df.columns) == [
             "Open",

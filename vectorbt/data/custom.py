@@ -467,7 +467,7 @@ class BinanceData(Data):
 
                 See `vectorbt.utils.datetime_.to_tzaware_datetime`.
             delay (float): Time to sleep after each request (in milliseconds).
-            limit (int): The maximum number of returned items.
+            limit (int): The maximum number of klines per request.
             show_progress (bool): Whether to show the progress bar.
             tqdm_kwargs (dict): Keyword arguments passed to `tqdm`.
             klines_type (str or binance.enums.HistoricalKlinesType): Market to fetch klines from.
@@ -516,10 +516,7 @@ class BinanceData(Data):
                     startTime=next_start_ts,
                     endTime=end_ts,
                 )
-                if len(data) > 0:
-                    next_data = list(filter(lambda d: next_start_ts < d[0] < end_ts, next_data))
-                else:
-                    next_data = list(filter(lambda d: d[0] < end_ts, next_data))
+                next_data = [d for d in next_data if next_start_ts <= d[0] < end_ts]
 
                 # Update the timestamps and the progress bar
                 if not len(next_data):
@@ -527,7 +524,8 @@ class BinanceData(Data):
                 data += next_data
                 pbar.set_description("{} - {}".format(_ts_to_str(start_ts), _ts_to_str(next_data[-1][0])))
                 pbar.update(1)
-                next_start_ts = next_data[-1][0]
+                # startTime is inclusive. Repeating the last open time stalls pagination with limit=1.
+                next_start_ts = next_data[-1][0] + 1
                 if delay is not None:
                     time.sleep(delay / 1000)  # be kind to api
 
