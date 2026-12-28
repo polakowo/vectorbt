@@ -1260,6 +1260,16 @@ class TestFactory:
             F.from_apply_func(apply_func).run(ts, [2, 3, 4], [4, 3, 2], run_unique=False).out,
         )
 
+    def test_run_combs_tuple_params(self):
+        F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p"], output_names=["out"])
+        Ind = F.from_apply_func(lambda ts, p: ts * p[0] + p[1], param_settings=dict(p=dict(is_tuple=True)))
+        ind1 = Ind.run(ts, [(1, 10), (1, 10), (2, 20)], short_name="custom_1")
+        ind2 = Ind.run(ts, [(2, 20), (3, 30), (3, 30)], short_name="custom_2")
+        for run_unique in (False, True):
+            ind1_1, ind2_1 = Ind.run_combs(ts, [(1, 10), (2, 20), (3, 30)], run_unique=run_unique)
+            pd.testing.assert_frame_equal(ind1.out, ind1_1.out)
+            pd.testing.assert_frame_equal(ind2.out, ind2_1.out)
+
     def test_run_combs(self):
         # itertools.combinations
         F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
