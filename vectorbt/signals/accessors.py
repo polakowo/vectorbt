@@ -1616,17 +1616,21 @@ class SignalsAccessor(GenericAccessor):
         engine = engine if engine is not None else self.engine
         norm_avg_index = dispatch.norm_avg_index(self.to_2d_array(), engine=engine)
         wrap_kwargs = merge_dicts(dict(name_or_index="norm_avg_index"), wrap_kwargs)
-        norm_avg_index = self.wrapper.wrap_reduced(norm_avg_index, group_by=False, **wrap_kwargs)
         if self.is_frame() and self.wrapper.grouper.is_grouped(group_by=group_by):
             # Group index is a weighted average of column indexes in the group
             if group_by is None:
                 group_by = self.wrapper.grouper.group_by
+            if self.wrapper.shape[0] <= 1:
+                out = np.full(self.wrapper.grouper.get_group_count(group_by=group_by), np.nan, dtype=np.float64)
+                return self.wrapper.wrap_reduced(out, group_by=group_by, **wrap_kwargs)
+            norm_avg_index = self.wrapper.wrap_reduced(norm_avg_index, group_by=False, **wrap_kwargs)
             col_total = self.total(group_by=False)
             norm_avg_index *= col_total
             norm_avg_index = norm_avg_index.vbt.squeeze_grouped(generic_nb.sum_squeeze_nb, group_by=group_by)
             group_total = col_total.vbt.squeeze_grouped(generic_nb.sum_squeeze_nb, group_by=group_by)
             norm_avg_index /= group_total
-        return norm_avg_index
+            return norm_avg_index
+        return self.wrapper.wrap_reduced(norm_avg_index, group_by=False, **wrap_kwargs)
 
     def index_mapped(self, group_by: tp.GroupByLike = None, **kwargs) -> MappedArray:
         """Get a mapped array of indices.

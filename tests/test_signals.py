@@ -2475,6 +2475,29 @@ class TestAccessors:
             mask.vbt.signals.norm_avg_index(group_by=group_by),
             pd.Series([0.0, 0.0], index=["g1", "g2"], name="norm_avg_index"),
         )
+        one_row = pd.DataFrame({"a": [True], "b": [True], "c": [False]})
+        pd.testing.assert_series_equal(
+            one_row.vbt.signals.norm_avg_index(),
+            pd.Series([np.nan, np.nan, np.nan], index=one_row.columns, name="norm_avg_index"),
+        )
+        assert np.isnan(one_row.vbt.signals.norm_avg_index(group_by=True))
+        assert np.isnan(one_row.vbt(group_by=True).signals.norm_avg_index())
+        pd.testing.assert_series_equal(
+            one_row.vbt.signals.norm_avg_index(group_by=group_by),
+            pd.Series([np.nan, np.nan], index=["g1", "g2"], name="norm_avg_index"),
+        )
+        empty_df = pd.DataFrame(
+            {
+                "a": pd.Series([], dtype=bool),
+                "b": pd.Series([], dtype=bool),
+                "c": pd.Series([], dtype=bool),
+            }
+        )
+        assert np.isnan(empty_df.vbt.signals.norm_avg_index(group_by=True))
+        pd.testing.assert_series_equal(
+            empty_df.vbt.signals.norm_avg_index(group_by=group_by),
+            pd.Series([np.nan, np.nan], index=["g1", "g2"], name="norm_avg_index"),
+        )
 
     def test_index_mapped(self):
         mapped = mask.vbt.signals.index_mapped()
