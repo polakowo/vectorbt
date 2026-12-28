@@ -1382,7 +1382,10 @@ so a pain index of `0.08` means an average drawdown depth of 8%.
 For example, `selected.get_returns_acc().pain_index()` measures the selected
 portfolio's returns. These calculations use the same drawdown convention as
 `ReturnsAccessor.drawdown`; NaN returns count as flat observations, while rolling
-`minp` counts non-NaN returns.
+`minp` counts non-NaN returns. The first peak of these return-based metrics (and of the
+Calmar ratio) is `init_cash`, whereas `Max Drawdown [%]` in `stats()` is measured on the
+drawdown records, which start at the first portfolio value. The two differ only when the
+first bar loses value, for example through an opening fee.
 
 The corresponding `martin_ratio()` and `pain_ratio()` divide annualized excess
 return by the ulcer index and pain index, respectively. Their `risk_free` argument

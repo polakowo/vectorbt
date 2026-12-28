@@ -466,7 +466,8 @@ pub(crate) fn annualized_volatility_2d(
 pub(crate) fn drawdown_1d(returns: &[f64]) -> Vec<f64> {
     let mut out = Vec::with_capacity(returns.len());
     let mut cum_return = 100.0;
-    let mut max_return = f64::NAN;
+    // The value before the first return is the first peak
+    let mut max_return = cum_return;
     for &ret in returns {
         if !ret.is_nan() {
             cum_return *= ret + 1.0;
@@ -482,7 +483,8 @@ pub(crate) fn drawdown_1d(returns: &[f64]) -> Vec<f64> {
 pub(crate) fn max_drawdown_1d(returns: &[f64]) -> f64 {
     let mut out = f64::INFINITY;
     let mut cum_return = 100.0;
-    let mut max_return = f64::NAN;
+    // The value before the first return is the first peak
+    let mut max_return = cum_return;
     for &ret in returns {
         if !ret.is_nan() {
             cum_return *= ret + 1.0;
