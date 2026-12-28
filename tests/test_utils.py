@@ -19,6 +19,7 @@ from vectorbt.utils import (
     checks,
     config,
     decorators,
+    docs,
     math_,
     array_,
     random_,
@@ -3007,3 +3008,21 @@ class TestTemplate:
         Tup = namedtuple("Tup", ["a"])
         tup = Tup(template.Rep("hello"))
         assert template.deep_substitute(tup, {"hello": 100}) == Tup(100)
+
+
+# ############# docs.py ############# #
+
+
+class TestDocs:
+    def test_prepare_for_doc_dtype(self):
+        assert docs.prepare_for_doc(np.dtype("float64")) == "float64"
+        assert docs.prepare_for_doc(np.dtype("int64")) == "int64"
+        subarray_dt = np.dtype("(2,3)float64")
+        assert docs.prepare_for_doc(subarray_dt) == str(subarray_dt)
+        assert docs.prepare_for_doc({"dtype": np.dtype("float64")}) == {"dtype": "float64"}
+        assert docs.to_doc(np.dtype("float64")) == '"float64"'
+
+        structured_dt = np.dtype([("a", np.int64), ("b", np.float64)])
+        assert docs.prepare_for_doc(structured_dt) == {"a": "int64", "b": "float64"}
+        assert docs.to_doc(structured_dt) == '{\n    "a": "int64",\n    "b": "float64"\n}'
+        assert docs.prepare_for_doc(np.dtype([])) == {}

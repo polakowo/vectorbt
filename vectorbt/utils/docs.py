@@ -36,8 +36,10 @@ def prepare_for_doc(obj: tp.Any, replace: tp.DictLike = None, path: str = None) 
     """Prepare object for use in documentation."""
     if isinstance(obj, SafeToStr):
         return str(obj)
-    if isinstance(obj, np.dtype) and hasattr(obj, "fields"):
-        return dict(zip(dict(obj.fields).keys(), list(map(lambda x: str(x[0]), dict(obj.fields).values()))))
+    if isinstance(obj, np.dtype):
+        if obj.fields is not None:
+            return dict(zip(dict(obj.fields).keys(), list(map(lambda x: str(x[0]), dict(obj.fields).values()))))
+        return str(obj)
     if isinstance(obj, tuple) and hasattr(obj, "_asdict"):
         return prepare_for_doc(obj._asdict(), replace, path)
     if isinstance(obj, (tuple, list)):
