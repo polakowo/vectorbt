@@ -986,6 +986,72 @@ class TestData:
         else:
             pd.testing.assert_series_equal(data.get(), payload)
 
+    @pytest.mark.parametrize("series_name", [None, "close"])
+    @pytest.mark.parametrize(
+        "symbols",
+        [
+            [("BTC", "USDT"), ("ETH", "USDT")],
+            [("BTC", "USDT"), ("ETH", "USDT", "PERP")],
+            [("BTC", "USDT"), "ETH"],
+        ],
+    )
+    def test_concat_and_get_tuple_symbols_series(self, series_name, symbols):
+        index = pd.date_range("2021-01-01", periods=3, tz="UTC")
+        s1 = pd.Series([1.0, 2.0, 3.0], index=index, name=series_name)
+        s2 = pd.Series([4.0, 5.0, 6.0], index=index, name=series_name)
+        data = vbt.Data.from_data({symbols[0]: s1, symbols[1]: s2})
+
+        expected_columns = pd.Index(symbols, name="symbol", tupleize_cols=False)
+        expected = pd.DataFrame([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], index=index, columns=expected_columns)
+
+        concat_data = data.concat()
+        assert list(concat_data) == [series_name]
+        assert not isinstance(concat_data[series_name].columns, pd.MultiIndex)
+        pd.testing.assert_frame_equal(concat_data[series_name], expected)
+        pd.testing.assert_frame_equal(data.get(), expected)
+        pd.testing.assert_series_equal(
+            data.get(symbols[0]),
+            pd.Series([1.0, 2.0, 3.0], index=index, name=symbols[0]),
+        )
+        pd.testing.assert_frame_equal(data.get(symbols), expected)
+
+        custom = data.concat(level_name="pair")[series_name]
+        assert custom.columns.name == "pair"
+        pd.testing.assert_frame_equal(
+            custom,
+            pd.DataFrame(
+                [[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]],
+                index=index,
+                columns=pd.Index(symbols, name="pair", tupleize_cols=False),
+            ),
+        )
+
+    def test_concat_and_get_tuple_symbols_frame(self):
+        index = pd.date_range("2021-01-01", periods=3, tz="UTC")
+        symbols = [("BTC", "USDT"), ("ETH", "USDT")]
+        df1 = pd.DataFrame({"Open": [1.0, 2.0, 3.0], "Close": [1.5, 2.5, 3.5]}, index=index)
+        df2 = pd.DataFrame({"Open": [4.0, 5.0, 6.0], "Close": [4.5, 5.5, 6.5]}, index=index)
+        data = vbt.Data.from_data({symbols[0]: df1, symbols[1]: df2})
+
+        expected_columns = pd.Index(symbols, name="symbol", tupleize_cols=False)
+        expected_open = pd.DataFrame([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], index=index, columns=expected_columns)
+        expected_close = pd.DataFrame([[1.5, 4.5], [2.5, 5.5], [3.5, 6.5]], index=index, columns=expected_columns)
+
+        concat_data = data.concat()
+        assert list(concat_data) == ["Open", "Close"]
+        for frame in concat_data.values():
+            assert not isinstance(frame.columns, pd.MultiIndex)
+        pd.testing.assert_frame_equal(concat_data["Open"], expected_open)
+        pd.testing.assert_frame_equal(concat_data["Close"], expected_close)
+
+        got_open, got_close = data.get()
+        pd.testing.assert_frame_equal(got_open, expected_open)
+        pd.testing.assert_frame_equal(got_close, expected_close)
+        pd.testing.assert_frame_equal(data.get("Close"), expected_close)
+        got_list_open, got_list_close = data.get(["Open", "Close"])
+        pd.testing.assert_frame_equal(got_list_open, expected_open)
+        pd.testing.assert_frame_equal(got_list_close, expected_close)
+
     def test_concat(self):
         index = pd.DatetimeIndex(
             [

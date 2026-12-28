@@ -701,7 +701,8 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
         else:
             columns = first_data.columns
         if len(self.symbols) > 1:
-            new_data = {c: pd.DataFrame(index=index, columns=pd.Index(self.symbols, name=level_name)) for c in columns}
+            symbol_columns = pd.Index(self.symbols, name=level_name, tupleize_cols=False)
+            new_data = {c: pd.DataFrame(index=index, columns=symbol_columns) for c in columns}
         else:
             new_data = {}
         for c in columns:
@@ -711,7 +712,7 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                 else:
                     col_data = self.data[s][c]
                 if len(self.symbols) > 1:
-                    new_data[c].loc[:, s] = col_data
+                    new_data[c][s] = col_data
                 else:
                     # A float placeholder can round integers or reject non-numeric columns.
                     new_data[c] = pd.Series(col_data, index=index, copy=True)
