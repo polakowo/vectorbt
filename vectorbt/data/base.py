@@ -671,9 +671,17 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                         and 0 in v.columns
                     ):
                         column = 0
-                    v = v[column]
+                    if self.missing_columns == "nan" and column not in v.columns:
+                        v = pd.Series(np.nan, index=v.index, name=self.data[k].name)
+                    else:
+                        v = v[column]
             else:
-                v = v[self.data[k].columns]
+                if isinstance(v, pd.Series):
+                    v = v.to_frame()
+                if self.missing_columns == "nan":
+                    v = v.reindex(columns=self.data[k].columns)
+                else:
+                    v = v[self.data[k].columns]
             # Rows that alignment added for this symbol must not replace stored rows
             filler = v.index.isin(self.data[k].index) & ~v.index.isin(new_index_by_symbol[k])
             v = pd.concat((self.data[k], v), axis=0)
