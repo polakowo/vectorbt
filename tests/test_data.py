@@ -8,7 +8,6 @@ import pytz
 
 import vectorbt as vbt
 from vectorbt.utils.config import merge_dicts
-from vectorbt.utils.datetime_ import to_timezone
 
 seed = 42
 
@@ -117,6 +116,49 @@ class TestData:
         assert data.download_kwargs is download_kwargs
         pd.testing.assert_series_equal(data.get(), source)
 
+    def test_from_data_timezone_dst(self):
+        # One winter and one summer bar, so that no single UTC offset fits both
+        naive = pd.DatetimeIndex(["2020-01-02 09:30", "2020-07-02 09:30"])
+        utc = pd.DatetimeIndex(["2020-01-02 14:30", "2020-07-02 13:30"], tz="UTC")
+        data = vbt.Data.from_data({"A": pd.Series([1.0, 2.0], index=naive)}, tz_localize="America/New_York")
+        pd.testing.assert_index_equal(data.wrapper.index, utc, exact=False)
+        data = vbt.Data.from_data({"A": pd.Series([1.0, 2.0], index=utc)}, tz_convert="America/New_York")
+        assert list(data.wrapper.index.hour) == [9, 9]
+        assert list(data.wrapper.index.minute) == [30, 30]
+
+    @pytest.mark.parametrize("tz", ["America/New_York", "Europe/Paris"])
+    def test_from_data_timezone_freq(self, tz):
+        # Evenly spaced in UTC, not on the local clock. The range only has a spring clock change.
+        index = pd.date_range("2020-01-01", "2020-06-30", freq="D", tz="UTC")
+        sr = pd.Series(np.arange(len(index)), index=index)
+        data = vbt.Data.from_data({"A": sr}, tz_convert=tz)
+        assert data.wrapper.freq == pd.Timedelta("1D")
+        # Aligning symbols must not lose it
+        with pytest.warns(UserWarning, match="mismatching"):
+            data = vbt.Data.from_data({"A": sr, "B": sr.drop(index[100])}, tz_convert=tz)
+        assert data.wrapper.freq == pd.Timedelta("1D")
+
+    @pytest.mark.parametrize("stored_offset", [None, -5])
+    def test_update_timezone_dst(self, stored_offset):
+        class DSTData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.Series([2.0], index=pd.DatetimeIndex(["2020-07-02 09:30"]))
+
+        index = pd.DatetimeIndex(["2020-01-02 09:30"])
+        data = DSTData.from_data(
+            {"A": pd.Series([1.0], index=index)},
+            tz_localize="America/New_York",
+            tz_convert="America/New_York",
+        )
+        if stored_offset is not None:
+            # An instance saved by an earlier version has a fixed offset
+            sr = data.data["A"].tz_convert(timezone(timedelta(hours=stored_offset)))
+            data = data.replace(data={"A": sr}, wrapper=data.wrapper.replace(index=sr.index))
+        new_index = data.update().wrapper.index
+        assert isinstance(new_index, pd.DatetimeIndex)
+        assert str(new_index.tz) == "America/New_York"
+        assert list(new_index.hour) == [9, 9]
+
     def test_from_data_configured_defaults(self, monkeypatch):
         monkeypatch.setitem(vbt.settings.data, "tz_localize", "UTC")
         monkeypatch.setitem(vbt.settings.data, "tz_convert", "Europe/Berlin")
@@ -132,7 +174,7 @@ class TestData:
         with pytest.warns(UserWarning, match="mismatching"):
             data = vbt.Data.from_data(source)
         expected_index = pd.DatetimeIndex(["2020-01-02"], tz="UTC", name="time").tz_convert(
-            to_timezone("Europe/Berlin")
+            pytz.timezone("Europe/Berlin")
         )
         expected = pd.DataFrame(
             {"A": [20.0], "B": [21.0]}, index=expected_index, columns=pd.Index(["A", "B"], name="symbol")
@@ -350,7 +392,7 @@ class TestData:
             ],
             freq="D",
             tz=pytz.utc,
-        ).tz_convert(to_timezone("Europe/Berlin"))
+        ).tz_convert(pytz.timezone("Europe/Berlin"))
         pd.testing.assert_series_equal(
             MyData.download(0, shape=(5,), tz_localize="UTC", tz_convert="Europe/Berlin").data[0],
             pd.Series(
@@ -661,7 +703,7 @@ class TestData:
             ],
             freq="D",
             tz=pytz.utc,
-        ).tz_convert(to_timezone("Europe/Berlin"))
+        ).tz_convert(pytz.timezone("Europe/Berlin"))
         pd.testing.assert_series_equal(
             MyData.download(0, shape=(5,), tz_localize="UTC", tz_convert="Europe/Berlin")
             .update(tz_localize=None)
