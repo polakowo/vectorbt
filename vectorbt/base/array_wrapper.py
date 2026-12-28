@@ -664,7 +664,7 @@ class ArrayWrapper(Configured, PandasIndexer):
                 arr[pd.isnull(arr)] = fillna
             if arr.ndim == 0:
                 # Scalar per Series/DataFrame
-                return pd.Series(arr, dtype=dtype)[0]
+                return pd.Series(arr.reshape(1), dtype=dtype)[0]
             if arr.ndim == 1:
                 if _self.ndim == 1:
                     if arr.shape[0] == 1:

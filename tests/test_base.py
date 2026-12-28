@@ -806,6 +806,7 @@ class TestArrayWrapper:
         # sr to value
         assert sr2_wrapper.wrap_reduced(0) == 0
         assert sr2_wrapper.wrap_reduced(np.array([0])) == 0  # result of computation on 2d
+        assert np.isscalar(sr2_wrapper.wrap_reduced(0.5))
         # sr to array
         pd.testing.assert_series_equal(
             sr2_wrapper.wrap_reduced(np.array([0, 1])), pd.Series(np.array([0, 1]), name=sr2.name)

@@ -2475,6 +2475,7 @@ class TestAccessors:
             mask.vbt.signals.norm_avg_index(group_by=group_by),
             pd.Series([0.0, 0.0], index=["g1", "g2"], name="norm_avg_index"),
         )
+        assert mask.vbt.signals.stats("norm_avg_index", group_by=True).iloc[0] == 0.0
 
     def test_index_mapped(self):
         mapped = mask.vbt.signals.index_mapped()
