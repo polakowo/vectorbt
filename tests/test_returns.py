@@ -97,6 +97,16 @@ class TestAccessors:
     def test_indexing(self):
         assert rets.vbt.returns["a"].total() == rets["a"].vbt.returns.total()
 
+        row = rets.vbt.returns.iloc[1]
+        assert row.is_series()
+        pd.testing.assert_series_equal(row.obj, rets.iloc[1])
+
+        ret_acc = rets.vbt.returns(benchmark_rets=benchmark_rets)
+        row_bm = ret_acc.loc[rets.index[2]]
+        assert row_bm.is_series()
+        pd.testing.assert_series_equal(row_bm.obj, rets.iloc[2])
+        pd.testing.assert_series_equal(row_bm.benchmark_rets, benchmark_rets.iloc[2])
+
     def test_benchmark_rets(self):
         ret_acc = rets.vbt.returns(benchmark_rets=benchmark_rets)
         pd.testing.assert_frame_equal(ret_acc.benchmark_rets, benchmark_rets)

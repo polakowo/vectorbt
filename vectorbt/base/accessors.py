@@ -124,10 +124,16 @@ class BaseAccessor(Wrapping):
         """Accessor class for `pd.DataFrame`."""
         return BaseDFAccessor
 
+    @staticmethod
+    def _index_2d_array(arr: tp.Array2d, idx_idxs: tp.MaybeArray, col_idxs: tp.MaybeArray) -> tp.Array:
+        if np.ndim(idx_idxs) == 0 or np.ndim(col_idxs) == 0:
+            return arr[idx_idxs, col_idxs]
+        return arr[idx_idxs, :][:, col_idxs]
+
     def indexing_func(self: BaseAccessorT, pd_indexing_func: tp.PandasIndexingFunc, **kwargs) -> BaseAccessorT:
         """Perform indexing on `BaseAccessor`."""
         new_wrapper, idx_idxs, _, col_idxs = self.wrapper.indexing_func_meta(pd_indexing_func, **kwargs)
-        new_obj = new_wrapper.wrap(self.to_2d_array()[idx_idxs, :][:, col_idxs], group_by=False)
+        new_obj = new_wrapper.wrap(self._index_2d_array(self.to_2d_array(), idx_idxs, col_idxs), group_by=False)
         if checks.is_series(new_obj):
             return self.replace(cls_=self.sr_accessor_cls, obj=new_obj, wrapper=new_wrapper)
         return self.replace(cls_=self.df_accessor_cls, obj=new_obj, wrapper=new_wrapper)
