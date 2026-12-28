@@ -230,7 +230,8 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
         keep = broadcasting_cfg["keep"]
     if not isinstance(index, pd.MultiIndex):
         return index
-    checks.assert_in(keep.lower(), ["first", "last"])
+    keep = keep.lower()
+    checks.assert_in(keep, ["first", "last"])
 
     levels = []
     levels_to_drop = []
@@ -239,11 +240,11 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
     else:
         r = range(index.nlevels - 1, -1, -1)  # loop backwards
     for i in r:
-        level = (index.levels[i].name, tuple(index.get_level_values(i).to_numpy().tolist()))
-        if level not in levels:
-            levels.append(level)
-        else:
+        level = index.get_level_values(i)
+        if any(level.name == prev_level.name and level.equals(prev_level) for prev_level in levels):
             levels_to_drop.append(i)
+        else:
+            levels.append(level)
     return index.droplevel(levels_to_drop)
 
 

@@ -1275,6 +1275,60 @@ class TestIndexFns:
             ),
             pd.MultiIndex.from_tuples([(0, 1, 2), ("a", "b", "c")], names=["x", "y", "z"]),
         )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_tuples([(0, 1, 2, 1), ("a", "b", "c", "b")], names=["x", "y", "z", "y"]),
+                keep="FIRST",
+            ),
+            pd.MultiIndex.from_tuples([(0, 1, 2), ("a", "b", "c")], names=["x", "y", "z"]),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_tuples([(0, 1, 2, 1), ("a", "b", "c", "b")], names=["x", "y", "z", "y"]),
+                keep="Last",
+            ),
+            pd.MultiIndex.from_tuples([(0, 2, 1), ("a", "c", "b")], names=["x", "z", "y"]),
+        )
+        with pytest.raises(AssertionError):
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([[1, 2], [1, 2]], names=["a", "a"]), keep="invalid"
+            )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([[1.0, np.nan], [1.0, np.nan]], names=["a", "a"])
+            ),
+            pd.Index([1.0, np.nan], dtype="float64", name="a"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays(
+                    [pd.DatetimeIndex(["2020-01-01", pd.NaT]), pd.DatetimeIndex(["2020-01-01", pd.NaT])],
+                    names=["dt", "dt"],
+                )
+            ),
+            pd.DatetimeIndex(["2020-01-01", pd.NaT], name="dt"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([["x", None], ["x", None]], names=[None, None])
+            ),
+            pd.Index(["x", None]),
+        )
+        mi_diff_names = pd.MultiIndex.from_arrays([[1.0, np.nan], [1.0, np.nan]], names=["a", "b"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_diff_names), mi_diff_names)
+        mi_diff_nan_pos = pd.MultiIndex.from_arrays([[1.0, np.nan], [np.nan, 1.0]], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_diff_nan_pos), mi_diff_nan_pos)
+        mi_int_float = pd.MultiIndex.from_arrays([[1, 2], [1.0, 2.0]], names=["a", "a"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(mi_int_float, keep="FIRST"),
+            pd.Index([1, 2], dtype="int64", name="a"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(mi_int_float, keep="LAST"),
+            pd.Index([1.0, 2.0], dtype="float64", name="a"),
+        )
+        mi_int_float_nan = pd.MultiIndex.from_arrays([[1, 2], [1.0, np.nan]], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_int_float_nan), mi_int_float_nan)
 
     @pytest.mark.parametrize(
         "source,target,expected",
