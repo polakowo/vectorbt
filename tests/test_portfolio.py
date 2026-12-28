@@ -8666,6 +8666,81 @@ class TestFromOrderFunc:
                 flexible=test_flexible,
             )
 
+    @pytest.mark.parametrize("test_row_wise", [False, True])
+    @pytest.mark.parametrize("test_flexible", [False, True])
+    def test_segment_mask_bool_and_int(self, test_row_wise, test_flexible):
+        order_func = flex_order_func_nb if test_flexible else order_func_nb
+
+        pf_false = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=False,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        pf_np_false = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=np.bool_(False),
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        assert pf_false.orders.count() == 0
+        record_arrays_close(pf_false.order_records, pf_np_false.order_records)
+
+        pf_true = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=True,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        pf_default = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=None,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        record_arrays_close(pf_true.order_records, pf_default.order_records)
+
+        pf_step = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=2,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        np.testing.assert_array_equal(pf_step.order_records["idx"], np.array([0, 2, 4]))
+
+        # Verify broadcasted mask shape and values for grouped multi-column input
+        captured = []
+
+        def post_sim_func(c, lst):
+            lst.append(c.segment_mask)
+
+        pf_grouped_false = vbt.Portfolio.from_order_func(
+            price_wide,
+            order_func.py_func,
+            np.asarray(1.0),
+            group_by=np.array([0, 0, 1]),
+            segment_mask=False,
+            post_sim_func_nb=post_sim_func,
+            post_sim_args=(captured,),
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+            use_numba=False,
+        )
+        assert len(pf_grouped_false.order_records) == 0
+        np.testing.assert_array_equal(pf_grouped_false.orders.count().values, np.array([0, 0]))
+        assert captured[0].dtype == np.bool_
+        np.testing.assert_array_equal(captured[0], np.full((price_wide.shape[0], 2), False))
+
 
 # ############# Portfolio ############# #
 
