@@ -1,7 +1,7 @@
 import asyncio
 import os
 import pickle
-from collections import namedtuple
+from collections import defaultdict, namedtuple
 from copy import copy, deepcopy
 from datetime import datetime as _datetime, timedelta as _timedelta, time as _time, timezone as _timezone
 from itertools import product, combinations
@@ -1867,6 +1867,40 @@ class TestChecks:
         )
         assert not checks.is_deep_equal(
             {"sr": sr, "arr": arr, "records_arr": records_arr}, {"sr": sr, "arr": arr, "records_arr": records_arr2}
+        )
+        assert checks.is_deep_equal([], [])
+        assert not checks.is_deep_equal([1, 2], [1, 2, 3])
+        assert not checks.is_deep_equal([1, 2, 3], [1, 2])
+        assert not checks.is_deep_equal([], [1])
+        assert not checks.is_deep_equal([1], [])
+        assert checks.is_deep_equal((), ())
+        assert not checks.is_deep_equal((1, 2), (1, 2, 3))
+        assert not checks.is_deep_equal((1, 2, 3), (1, 2))
+        assert not checks.is_deep_equal((), (1,))
+        assert checks.is_deep_equal({}, {})
+        assert not checks.is_deep_equal({"a": 1}, {"a": 1, "b": 2})
+        assert not checks.is_deep_equal({"a": 1, "b": 2}, {"a": 1})
+        assert not checks.is_deep_equal({}, {"a": 1})
+        assert not checks.is_deep_equal({"a": 1}, {})
+        dd1 = defaultdict(int, {"a": 0})
+        dd2 = defaultdict(int, {"b": 0})
+        assert not checks.is_deep_equal(dd1, dd2)
+        assert "a" not in dd2
+        assert not (config.Config({"a": 1}) == config.Config({"a": 1, "b": 2}))
+        assert not (config.Config({"a": 1, "b": 2}) == config.Config({"a": 1}))
+        assert config.Configured(a=1, b=[1, 2]) == config.Configured(a=1, b=[1, 2])
+        assert not (config.Configured(a=1) == config.Configured(a=1, b=2))
+        assert not (config.Configured(a=1, b=2) == config.Configured(a=1))
+        assert not (config.Configured(a=1, b=[1, 2]) == config.Configured(a=1, b=[1, 2, 3]))
+        assert checks.is_deep_equal([arr3], [arr4])
+        assert not checks.is_deep_equal([arr3], [arr4], check_exact=True)
+        assert checks.is_deep_equal((arr3,), (arr4,))
+        assert not checks.is_deep_equal((arr3,), (arr4,), check_exact=True)
+        assert checks.is_deep_equal({"arr": arr3}, {"arr": arr4})
+        assert not checks.is_deep_equal({"arr": arr3}, {"arr": arr4}, check_exact=True)
+        assert checks.is_deep_equal({"nested": [sr3, (records_arr3,)]}, {"nested": [sr4, (records_arr4,)]})
+        assert not checks.is_deep_equal(
+            {"nested": [sr3, (records_arr3,)]}, {"nested": [sr4, (records_arr4,)]}, check_exact=True
         )
 
         assert checks.is_deep_equal(0, 0)
