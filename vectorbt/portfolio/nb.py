@@ -3542,7 +3542,7 @@ def simulate_nb(
             call_seq_now = call_seq[i, from_col:to_col]
 
             # Is this segment active?
-            if call_pre_segment or segment_mask[i, group]:
+            if call_pre_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 pre_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -3604,7 +3604,7 @@ def simulate_nb(
                     last_return[col] = returns_nb.get_return_nb(second_last_value[col], last_value[col])
 
             # Is this segment active?
-            if segment_mask[i, group]:
+            if flex_select_auto_nb(segment_mask, i, group, flex_2d):
 
                 for k in range(group_len):
                     col_i = call_seq_now[k]
@@ -3832,7 +3832,7 @@ def simulate_nb(
                     update_open_pos_stats_nb(last_pos_record[col], last_position[col], last_val_price[col])
 
             # Is this segment active?
-            if call_post_segment or segment_mask[i, group]:
+            if call_post_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 post_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -4162,7 +4162,7 @@ def simulate_row_wise_nb(
             call_seq_now = call_seq[i, from_col:to_col]
 
             # Is this segment active?
-            if call_pre_segment or segment_mask[i, group]:
+            if call_pre_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 pre_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -4224,7 +4224,7 @@ def simulate_row_wise_nb(
                     last_return[col] = returns_nb.get_return_nb(second_last_value[col], last_value[col])
 
             # Is this segment active?
-            if segment_mask[i, group]:
+            if flex_select_auto_nb(segment_mask, i, group, flex_2d):
 
                 for k in range(group_len):
                     col_i = call_seq_now[k]
@@ -4452,7 +4452,7 @@ def simulate_row_wise_nb(
                     update_open_pos_stats_nb(last_pos_record[col], last_position[col], last_val_price[col])
 
             # Is this segment active?
-            if call_post_segment or segment_mask[i, group]:
+            if call_post_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function after the segment
                 post_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -4860,7 +4860,7 @@ def flex_simulate_nb(
 
         for i in range(target_shape[0]):
             # Is this segment active?
-            if call_pre_segment or segment_mask[i, group]:
+            if call_pre_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 pre_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -4922,7 +4922,7 @@ def flex_simulate_nb(
                     last_return[col] = returns_nb.get_return_nb(second_last_value[col], last_value[col])
 
             # Is this segment active?
-            if segment_mask[i, group]:
+            if flex_select_auto_nb(segment_mask, i, group, flex_2d):
 
                 call_idx = -1
                 while True:
@@ -5145,7 +5145,7 @@ def flex_simulate_nb(
                     update_open_pos_stats_nb(last_pos_record[col], last_position[col], last_val_price[col])
 
             # Is this segment active?
-            if call_post_segment or segment_mask[i, group]:
+            if call_post_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 post_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -5382,7 +5382,7 @@ def flex_simulate_row_wise_nb(
             group_len = to_col - from_col
 
             # Is this segment active?
-            if call_pre_segment or segment_mask[i, group]:
+            if call_pre_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function before the segment
                 pre_seg_ctx = SegmentContext(
                     target_shape=target_shape,
@@ -5444,7 +5444,7 @@ def flex_simulate_row_wise_nb(
                     last_return[col] = returns_nb.get_return_nb(second_last_value[col], last_value[col])
 
             # Is this segment active?
-            if segment_mask[i, group]:
+            if flex_select_auto_nb(segment_mask, i, group, flex_2d):
 
                 call_idx = -1
                 while True:
@@ -5667,7 +5667,7 @@ def flex_simulate_row_wise_nb(
                     update_open_pos_stats_nb(last_pos_record[col], last_position[col], last_val_price[col])
 
             # Is this segment active?
-            if call_post_segment or segment_mask[i, group]:
+            if call_post_segment or flex_select_auto_nb(segment_mask, i, group, flex_2d):
                 # Call function after the segment
                 post_seg_ctx = SegmentContext(
                     target_shape=target_shape,
