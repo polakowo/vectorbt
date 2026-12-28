@@ -1482,6 +1482,85 @@ class TestDecorators:
         assert compare(call(g3.cache_me), cached_number3)
         vbt.settings.caching.reset()
 
+    @pytest.mark.parametrize("lst", ["whitelist", "blacklist"])
+    def test_should_cache_mixed_condition_func(self, lst):
+        class A:
+            def __init__(self):
+                self.prop_calls = 0
+                self.meth_calls = 0
+
+            @decorators.cached_property
+            def prop(self):
+                self.prop_calls += 1
+                return self.prop_calls
+
+            @decorators.cached_method
+            def meth(self):
+                self.meth_calls += 1
+                return self.meth_calls
+
+        def plain_func(self):
+            return 0
+
+        prev_enabled = vbt.settings.caching["enabled"]
+        prev_whitelist = list(vbt.settings.caching["whitelist"])
+        prev_blacklist = list(vbt.settings.caching["blacklist"])
+        is_blacklist = lst == "blacklist"
+        try:
+            # Condition targeting a cached_method (unbound or bound) must not break cached_property
+            for cond_func_getter in (lambda inst: A.meth, lambda inst: inst.meth):
+                a = A()
+                vbt.settings.caching["enabled"] = is_blacklist
+                vbt.settings.caching["whitelist"] = []
+                vbt.settings.caching["blacklist"] = []
+                vbt.settings.caching[lst].append(decorators.CacheCondition(func=cond_func_getter(a)))
+
+                first_prop = a.prop
+                second_prop = a.prop
+                assert (second_prop == first_prop) is is_blacklist
+
+                first_meth = a.meth()
+                second_meth = a.meth()
+                assert (second_meth == first_meth) is (not is_blacklist)
+                assert decorators.should_cache("meth", a, func=None) is is_blacklist
+
+            # Condition targeting a cached_property must not break cached_method
+            a = A()
+            vbt.settings.caching["enabled"] = is_blacklist
+            vbt.settings.caching["whitelist"] = []
+            vbt.settings.caching["blacklist"] = []
+            vbt.settings.caching[lst].append(decorators.CacheCondition(func=A.prop))
+
+            first_meth = a.meth()
+            second_meth = a.meth()
+            assert (second_meth == first_meth) is is_blacklist
+
+            first_prop = a.prop
+            second_prop = a.prop
+            assert (second_prop == first_prop) is (not is_blacklist)
+
+            # Plain callable condition does not raise and matches direct should_cache calls
+            a = A()
+            vbt.settings.caching["enabled"] = is_blacklist
+            vbt.settings.caching["whitelist"] = []
+            vbt.settings.caching["blacklist"] = []
+            vbt.settings.caching[lst].append(decorators.CacheCondition(func=plain_func))
+
+            assert a.prop == 1
+            assert a.meth() == 1
+            assert decorators.should_cache("plain_func", a, func=plain_func) is (not is_blacklist)
+
+            # Non-callable, non-string cond.func still raises TypeError
+            vbt.settings.caching["whitelist"] = []
+            vbt.settings.caching["blacklist"] = []
+            vbt.settings.caching[lst].append(decorators.CacheCondition(func=123))
+            with pytest.raises(TypeError, match="func must be either a callable or a string"):
+                _ = a.prop
+        finally:
+            vbt.settings.caching["enabled"] = prev_enabled
+            vbt.settings.caching["whitelist"] = prev_whitelist
+            vbt.settings.caching["blacklist"] = prev_blacklist
+
 
 # ############# attr_.py ############# #
 
