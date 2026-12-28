@@ -1182,6 +1182,104 @@ class TestRecords:
         pd.testing.assert_index_equal(stats_df.columns, stats_index)
 
 
+# ############# decorators.py ############# #
+
+
+class TestDecorators:
+    def test_attach_fields_on_conflict_ignore_field(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64), ("other", np.float64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(on_conflict="ignore", attach_filters={0: "flag_off", 1: "flag_on"})))
+        @override_field_config(dict(dtype=dt))
+        class IgnoreFieldRecords(vbt.records.Records):
+            @property
+            def flag(self):
+                return "existing"
+
+        arr = np.array([(0, 0, 0, 1, 2.5), (1, 0, 1, 0, 3.5)], dtype=dt)
+        rec = IgnoreFieldRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        assert rec.flag == "existing"
+        np.testing.assert_array_equal(rec.other.values, np.array([2.5, 3.5]))
+        np.testing.assert_array_equal(rec.flag_on.values["id"], np.array([0]))
+        np.testing.assert_array_equal(rec.flag_off.values["id"], np.array([1]))
+
+    def test_attach_fields_on_conflict_ignore_filter(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(attach_filters={0: "flag_off", 1: "flag_on"})), on_conflict="ignore")
+        @override_field_config(dict(dtype=dt))
+        class IgnoreFilterRecords(vbt.records.Records):
+            def flag_on(self):
+                return "existing_filter"
+
+        arr = np.array([(0, 0, 0, 1), (1, 0, 1, 0)], dtype=dt)
+        rec = IgnoreFilterRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        assert rec.flag_on() == "existing_filter"
+        np.testing.assert_array_equal(rec.flag.values, np.array([1, 0]))
+        np.testing.assert_array_equal(rec.flag_off.values["id"], np.array([1]))
+
+    def test_attach_fields_on_conflict_override_and_raise(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(on_conflict="override", attach_filters={0: "flag_off", 1: "flag_on"})))
+        @override_field_config(dict(dtype=dt))
+        class OverrideRecords(vbt.records.Records):
+            @property
+            def flag(self):
+                return "existing"
+
+            @property
+            def flag_on(self):
+                return "existing_filter"
+
+        arr = np.array([(0, 0, 0, 1), (1, 0, 1, 0)], dtype=dt)
+        rec = OverrideRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        np.testing.assert_array_equal(rec.flag.values, np.array([1, 0]))
+        np.testing.assert_array_equal(rec.flag_on.values["id"], np.array([0]))
+
+        with pytest.raises(ValueError, match="already exists"):
+
+            @attach_fields(dict(flag=dict(on_conflict="raise")))
+            @override_field_config(dict(dtype=dt))
+            class RaiseFieldRecords(vbt.records.Records):
+                @property
+                def flag(self):
+                    return "existing"
+
+        with pytest.raises(ValueError, match="already exists"):
+
+            @attach_fields(dict(flag=dict(attach_filters={1: "flag_on"}, on_conflict="raise")))
+            @override_field_config(dict(dtype=dt))
+            class RaiseFilterRecords(vbt.records.Records):
+                @property
+                def flag_on(self):
+                    return "existing"
+
+        with pytest.raises(ValueError, match="invalid for on_conflict"):
+
+            @attach_fields(dict(flag=dict(on_conflict="unknown")))
+            @override_field_config(dict(dtype=dt))
+            class InvalidConflictRecords(vbt.records.Records):
+                @property
+                def flag(self):
+                    return "existing"
+
+
 # ############# ranges.py ############# #
 
 ts = pd.DataFrame(
