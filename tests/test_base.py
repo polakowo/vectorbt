@@ -631,6 +631,151 @@ class TestArrayWrapper:
             df4_grouped_wrapper_co.iloc[:2].grouper.group_by, pd.Index(["g1", "g1", "g2"], dtype="object")
         )
 
+    def test_empty_slicing(self):
+        # 2D empty rows: iloc[0:0]
+        w, idx_idxs, group_idxs, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[0:0])
+        assert w.ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index[:0])
+        pd.testing.assert_index_equal(w.columns, df4.columns)
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(group_idxs, np.array([0, 1, 2]))
+        np.testing.assert_array_equal(col_idxs, np.array([0, 1, 2]))
+        assert df4_wrapper.iloc[0:0] == w
+
+        # 2D empty rows with reordered column selection: iloc[0:0, [2, 0]]
+        w, idx_idxs, _, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, [2, 0]])
+        assert w.ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index[:0])
+        pd.testing.assert_index_equal(w.columns, df4.columns[[2, 0]])
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.array([2, 0]))
+
+        # 2D empty columns: iloc[:, 0:0]
+        w, idx_idxs, group_idxs, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[:, 0:0])
+        assert w.ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index)
+        pd.testing.assert_index_equal(w.columns, df4.columns[:0])
+        np.testing.assert_array_equal(idx_idxs, np.array([0, 1, 2]))
+        np.testing.assert_array_equal(group_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+        assert df4_wrapper.iloc[:, 0:0] == w
+
+        # 2D empty columns with reordered row selection: iloc[[2, 0], 0:0]
+        w, idx_idxs, _, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[[2, 0], 0:0])
+        assert w.ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index[[2, 0]])
+        pd.testing.assert_index_equal(w.columns, df4.columns[:0])
+        np.testing.assert_array_equal(idx_idxs, np.array([2, 0]))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+
+        # 2D empty rows + single column -> 1D Series: iloc[0:0, 0]
+        w, idx_idxs, group_idxs, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, 0])
+        assert w.ndim == 1
+        pd.testing.assert_index_equal(w.index, df4.index[:0])
+        pd.testing.assert_index_equal(w.columns, df4.columns[[0]])
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        assert not isinstance(group_idxs, np.ndarray) and group_idxs == 0
+        assert not isinstance(col_idxs, np.ndarray) and col_idxs == 0
+        assert df4_wrapper.iloc[0:0, 0] == w
+
+        # 2D single row + empty columns -> 1D Series: iloc[0, 0:0]
+        w, idx_idxs, group_idxs, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[0, 0:0])
+        assert w.ndim == 1
+        pd.testing.assert_index_equal(w.index, df4.columns[:0])
+        pd.testing.assert_index_equal(w.columns, df4.index[[0]])
+        assert not isinstance(idx_idxs, np.ndarray) and idx_idxs == 0
+        np.testing.assert_array_equal(group_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+        assert df4_wrapper.iloc[0, 0:0] == w
+
+        # 2D both axes empty: iloc[0:0, 0:0]
+        w, idx_idxs, group_idxs, col_idxs = df4_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, 0:0])
+        assert w.ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index[:0])
+        pd.testing.assert_index_equal(w.columns, df4.columns[:0])
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(group_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+        assert df4_wrapper.iloc[0:0, 0:0] == w
+
+        # 1D empty slicing: sr.iloc[0:0]
+        w, idx_idxs, group_idxs, col_idxs = sr2_wrapper.indexing_func_meta(lambda x: x.iloc[0:0])
+        assert w.ndim == 1
+        pd.testing.assert_index_equal(w.index, sr2.index[:0])
+        pd.testing.assert_index_equal(w.columns, sr2_wrapper.columns)
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        assert group_idxs == 0
+        assert col_idxs == 0
+        assert sr2_wrapper.iloc[0:0] == w
+
+        # Square RangeIndex disambiguates iloc[0:0, 1] vs iloc[1, 0:0]
+        sq_wrapper = array_wrapper.ArrayWrapper.from_shape((3, 3))
+        w, idx_idxs, _, col_idxs = sq_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, 1])
+        assert w.ndim == 1
+        assert isinstance(idx_idxs, np.ndarray) and len(idx_idxs) == 0
+        assert not isinstance(col_idxs, np.ndarray) and col_idxs == 1
+        w, idx_idxs, _, col_idxs = sq_wrapper.indexing_func_meta(lambda x: x.iloc[1, 0:0])
+        assert w.ndim == 1
+        assert not isinstance(idx_idxs, np.ndarray) and idx_idxs == 1
+        assert isinstance(col_idxs, np.ndarray) and len(col_idxs) == 0
+
+        # Duplicate index/column labels
+        dup_wrapper = array_wrapper.ArrayWrapper(index=["x", "x", "y"], columns=["a", "a", "b"], ndim=2)
+        w, idx_idxs, _, col_idxs = dup_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, [2, 1]])
+        assert w.ndim == 2
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.array([2, 1]))
+        w, idx_idxs, _, col_idxs = dup_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, 1])
+        assert w.ndim == 1
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        assert not isinstance(col_idxs, np.ndarray) and col_idxs == 1
+        w, idx_idxs, _, col_idxs = dup_wrapper.indexing_func_meta(lambda x: x.iloc[[2, 1], 0:0])
+        assert w.ndim == 2
+        np.testing.assert_array_equal(idx_idxs, np.array([2, 1]))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+        w, idx_idxs, _, col_idxs = dup_wrapper.indexing_func_meta(lambda x: x.iloc[1, 0:0])
+        assert w.ndim == 1
+        assert not isinstance(idx_idxs, np.ndarray) and idx_idxs == 1
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+
+        # Grouped wrappers with empty slicing
+        w, idx_idxs, group_idxs, col_idxs = df4_grouped_wrapper.indexing_func_meta(lambda x: x.iloc[0:0, 0])
+        assert w.ndim == 2
+        assert w.grouped_ndim == 1
+        pd.testing.assert_index_equal(w.index, df4.index[:0])
+        pd.testing.assert_index_equal(w.columns, df4.columns[:2])
+        np.testing.assert_array_equal(idx_idxs, np.empty(0, dtype=np.int_))
+        assert not isinstance(group_idxs, np.ndarray) and group_idxs == 0
+        np.testing.assert_array_equal(col_idxs, np.array([0, 1]))
+
+        w, idx_idxs, group_idxs, col_idxs = df4_grouped_wrapper.indexing_func_meta(lambda x: x.iloc[:, 0:0])
+        assert w.ndim == 2
+        assert w.grouped_ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index)
+        pd.testing.assert_index_equal(w.columns, df4.columns[:0])
+        np.testing.assert_array_equal(idx_idxs, np.array([0, 1, 2]))
+        np.testing.assert_array_equal(group_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+
+        with pytest.raises(indexing.IndexingError):
+            _ = df4_grouped_wrapper.indexing_func_meta(lambda x: x.iloc[0, 0:0])
+
+        w, idx_idxs, group_idxs, col_idxs = df4_grouped_wrapper_co.indexing_func_meta(lambda x: x.iloc[0:0])
+        assert w.ndim == 2
+        assert w.grouped_ndim == 2
+        pd.testing.assert_index_equal(w.index, df4.index)
+        pd.testing.assert_index_equal(w.columns, df4.columns[:0])
+        np.testing.assert_array_equal(idx_idxs, np.array([0, 1, 2]))
+        np.testing.assert_array_equal(group_idxs, np.empty(0, dtype=np.int_))
+        np.testing.assert_array_equal(col_idxs, np.empty(0, dtype=np.int_))
+
+        # End-to-end BaseAccessor empty slicing matches pandas
+        pd.testing.assert_frame_equal(df4.vbt.iloc[0:0].obj, df4.iloc[0:0])
+        pd.testing.assert_frame_equal(df4.vbt.iloc[:, 0:0].obj, df4.iloc[:, 0:0])
+        pd.testing.assert_series_equal(df4.vbt.iloc[0:0, 0].obj, df4.iloc[0:0, 0])
+        pd.testing.assert_frame_equal(df4.vbt.iloc[0:0, 0:0].obj, df4.iloc[0:0, 0:0])
+        pd.testing.assert_series_equal(sr2.vbt.iloc[0:0].obj, sr2.iloc[0:0])
+
     def test_from_obj(self):
         assert array_wrapper.ArrayWrapper.from_obj(sr2) == sr2_wrapper
         assert array_wrapper.ArrayWrapper.from_obj(df4) == df4_wrapper

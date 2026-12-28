@@ -106,6 +106,128 @@ ArrayWrapperT = tp.TypeVar("ArrayWrapperT", bound="ArrayWrapper")
 IndexingMetaT = tp.Tuple[ArrayWrapperT, tp.MaybeArray, tp.MaybeArray, tp.Array1d]
 
 
+def _make_col_dtype_frame(index: pd.Index, columns: pd.Index) -> pd.DataFrame:
+    """Create a DataFrame where each column carries its positional index in a unique CategoricalDtype."""
+    codes = np.full(len(index), -1, dtype=np.int8)
+    df = pd.DataFrame(
+        {j: pd.Categorical.from_codes(codes, categories=[j]) for j in range(len(columns))},
+        index=index,
+    )
+    df.columns = columns
+    return df
+
+
+def _resolve_empty_col_idxs(
+    pd_indexing_func: tp.PandasIndexingFunc,
+    index: pd.Index,
+    columns: pd.Index,
+    idx_mapper: pd.DataFrame,
+) -> tp.Array1d:
+    """Resolve positional column indices when a 2D slice has 0 rows and >=1 columns."""
+    col_probe = pd_indexing_func(_make_col_dtype_frame(index, columns))
+    if checks.is_frame(col_probe) and all(
+        isinstance(dt, pd.CategoricalDtype) and len(dt.categories) == 1 for dt in col_probe.dtypes
+    ):
+        return np.array([dt.categories[0] for dt in col_probe.dtypes], dtype=np.int_)
+    if columns.is_unique and idx_mapper.columns.nlevels == columns.nlevels:
+        col_idxs = columns.get_indexer(idx_mapper.columns)
+        if (col_idxs >= 0).all():
+            return np.asarray(col_idxs, dtype=np.int_)
+    raise IndexingError
+
+
+def _resolve_empty_row_idxs(
+    pd_indexing_func: tp.PandasIndexingFunc,
+    index: pd.Index,
+    columns: pd.Index,
+    idx_mapper: pd.DataFrame,
+) -> tp.Array1d:
+    """Resolve positional row indices when a 2D slice has >=1 rows and 0 columns."""
+    if index.is_unique and idx_mapper.index.nlevels == index.nlevels:
+        idx_idxs = index.get_indexer(idx_mapper.index)
+        if (idx_idxs >= 0).all():
+            return np.asarray(idx_idxs, dtype=np.int_)
+    try:
+        row_probe = pd_indexing_func(pd.DataFrame(index=pd.RangeIndex(len(index)), columns=columns))
+    except Exception:
+        row_probe = None
+    if (
+        row_probe is not None
+        and checks.is_frame(row_probe)
+        and len(row_probe.index) == len(idx_mapper.index)
+        and pd.api.types.is_integer_dtype(row_probe.index.dtype)
+    ):
+        probe_idxs = row_probe.index.to_numpy(dtype=np.int_)
+        if (
+            (probe_idxs >= 0).all()
+            and (probe_idxs < len(index)).all()
+            and index[probe_idxs].equals(idx_mapper.index)
+        ):
+            return probe_idxs
+    if idx_mapper.index.nlevels == index.nlevels:
+        pos_by_label: tp.Dict[tp.Any, tp.List[int]] = {}
+        for pos, lbl in enumerate(index):
+            pos_by_label.setdefault(lbl, []).append(pos)
+        counters: tp.Dict[tp.Any, int] = {}
+        matched: tp.Optional[tp.List[int]] = []
+        for lbl in idx_mapper.index:
+            positions = pos_by_label.get(lbl)
+            if positions is None:
+                matched = None
+                break
+            c = counters.get(lbl, 0)
+            matched.append(positions[c % len(positions)])
+            counters[lbl] = c + 1
+        if matched is not None:
+            return np.array(matched, dtype=np.int_)
+    raise IndexingError
+
+
+def _resolve_empty_series_idxs(
+    pd_indexing_func: tp.PandasIndexingFunc,
+    index: pd.Index,
+    columns: pd.Index,
+    idx_mapper: pd.Series,
+) -> tp.Tuple[tp.MaybeArray, tp.MaybeArray]:
+    """Resolve positional row and column indices when a 2D slice produces a 0-length Series."""
+    if len(columns) > 0:
+        col_probe = pd_indexing_func(_make_col_dtype_frame(index, columns))
+        if (
+            checks.is_series(col_probe)
+            and isinstance(col_probe.dtype, pd.CategoricalDtype)
+            and len(col_probe.dtype.categories) == 1
+        ):
+            return np.empty(0, dtype=np.int_), np.int_(col_probe.dtype.categories[0])
+    if len(index) > 0:
+        try:
+            loc = index.get_loc(idx_mapper.name)
+        except (KeyError, TypeError):
+            loc = None
+        if isinstance(loc, (int, np.integer)):
+            return np.int_(loc), np.empty(0, dtype=np.int_)
+        if isinstance(loc, slice):
+            locs = np.arange(*loc.indices(len(index)))
+            if len(locs) == 1:
+                return np.int_(locs[0]), np.empty(0, dtype=np.int_)
+        if isinstance(loc, np.ndarray) and loc.dtype == bool:
+            locs = np.flatnonzero(loc)
+            if len(locs) == 1:
+                return np.int_(locs[0]), np.empty(0, dtype=np.int_)
+        try:
+            row_probe = pd_indexing_func(pd.DataFrame(index=pd.RangeIndex(len(index)), columns=columns))
+        except Exception:
+            row_probe = None
+        if (
+            row_probe is not None
+            and checks.is_series(row_probe)
+            and isinstance(row_probe.name, (int, np.integer))
+            and 0 <= int(row_probe.name) < len(index)
+            and pd.Index([index[int(row_probe.name)]]).equals(pd.Index([idx_mapper.name]))
+        ):
+            return np.int_(row_probe.name), np.empty(0, dtype=np.int_)
+    raise IndexingError
+
+
 class ArrayWrapper(Configured, PandasIndexer):
     """Class that stores index, columns and shape metadata for wrapping NumPy arrays.
     Tightly integrated with `vectorbt.base.column_grouper.ColumnGrouper`.
@@ -252,28 +374,52 @@ class ArrayWrapper(Configured, PandasIndexer):
                 idx_idxs = idx_mapper.values
                 col_idxs = 0
             else:
-                col_mapper = pd_indexing_func(
-                    i_wrapper.wrap(np.broadcast_to(np.arange(n_cols), (n_rows, n_cols)), index=index, columns=columns),
-                )
                 if checks.is_frame(idx_mapper):
-                    idx_idxs = idx_mapper.values[:, 0]
-                    col_idxs = col_mapper.values[0]
-                elif checks.is_series(idx_mapper):
-                    one_col = np.all(col_mapper.values == col_mapper.values.item(0))
-                    one_idx = np.all(idx_mapper.values == idx_mapper.values.item(0))
-                    if one_col and one_idx:
-                        # One index and one column selected, multiple times
-                        raise IndexingError("Must select at least two unique indices in one of both axes")
-                    elif one_col:
-                        # One column selected
-                        idx_idxs = idx_mapper.values
+                    if idx_mapper.shape[0] > 0 and idx_mapper.shape[1] > 0:
+                        col_mapper = pd_indexing_func(
+                            i_wrapper.wrap(
+                                np.broadcast_to(np.arange(n_cols), (n_rows, n_cols)),
+                                index=index,
+                                columns=columns,
+                            ),
+                        )
+                        idx_idxs = idx_mapper.values[:, 0]
                         col_idxs = col_mapper.values[0]
-                    elif one_idx:
-                        # One index selected
-                        idx_idxs = idx_mapper.values[0]
-                        col_idxs = col_mapper.values
                     else:
-                        raise IndexingError
+                        if idx_mapper.shape[0] == 0:
+                            idx_idxs = np.empty(0, dtype=np.int_)
+                        else:
+                            idx_idxs = _resolve_empty_row_idxs(pd_indexing_func, index, columns, idx_mapper)
+                        if idx_mapper.shape[1] == 0:
+                            col_idxs = np.empty(0, dtype=np.int_)
+                        else:
+                            col_idxs = _resolve_empty_col_idxs(pd_indexing_func, index, columns, idx_mapper)
+                elif checks.is_series(idx_mapper):
+                    if len(idx_mapper) == 0:
+                        idx_idxs, col_idxs = _resolve_empty_series_idxs(pd_indexing_func, index, columns, idx_mapper)
+                    else:
+                        col_mapper = pd_indexing_func(
+                            i_wrapper.wrap(
+                                np.broadcast_to(np.arange(n_cols), (n_rows, n_cols)),
+                                index=index,
+                                columns=columns,
+                            ),
+                        )
+                        one_col = np.all(col_mapper.values == col_mapper.values.item(0))
+                        one_idx = np.all(idx_mapper.values == idx_mapper.values.item(0))
+                        if one_col and one_idx:
+                            # One index and one column selected, multiple times
+                            raise IndexingError("Must select at least two unique indices in one of both axes")
+                        elif one_col:
+                            # One column selected
+                            idx_idxs = idx_mapper.values
+                            col_idxs = col_mapper.values[0]
+                        elif one_idx:
+                            # One index selected
+                            idx_idxs = idx_mapper.values[0]
+                            col_idxs = col_mapper.values
+                        else:
+                            raise IndexingError
                 else:
                     raise IndexingError("Selection of a scalar is not allowed")
             new_index = index_fns.get_index(idx_mapper, 0)
@@ -299,7 +445,10 @@ class ArrayWrapper(Configured, PandasIndexer):
                 group_idxs_arr = reshape_fns.to_1d_array(group_idxs)
                 group_start_idxs = _self.grouper.get_group_start_idxs()[group_idxs_arr]
                 group_end_idxs = _self.grouper.get_group_end_idxs()[group_idxs_arr]
-                ungrouped_col_idxs = get_ranges_arr(group_start_idxs, group_end_idxs)
+                if len(group_idxs_arr) == 0:
+                    ungrouped_col_idxs = np.empty(0, dtype=np.int_)
+                else:
+                    ungrouped_col_idxs = get_ranges_arr(group_start_idxs, group_end_idxs)
                 ungrouped_columns = _self.columns[ungrouped_col_idxs]
                 if new_ndim == 1 and len(ungrouped_columns) == 1:
                     ungrouped_ndim = 1
