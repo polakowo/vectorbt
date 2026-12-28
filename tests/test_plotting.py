@@ -948,6 +948,19 @@ class TestScatterWrapper:
             assert t.xaxis == "x2"
             assert t.yaxis == "y2"
 
+    def test_scatter_zero_columns_with_existing_fig(self):
+        """0-column Scatter on an existing figure should not capture pre-existing traces."""
+        existing_fig = make_figure()
+        existing_fig.add_trace(go.Scatter(x=[1, 2], y=[10, 20], name="existing"))
+        scatter = Scatter(data=np.empty((2, 0)), fig=existing_fig)
+        assert scatter.traces == ()
+        assert len(existing_fig.data) == 1
+        assert list(existing_fig.data[0].y) == [10, 20]
+
+        scatter_empty_names = Scatter(trace_names=[], fig=existing_fig)
+        assert scatter_empty_names.traces == ()
+        assert len(existing_fig.data) == 1
+
 
 class TestBarWrapper:
     def test_bar_creation(self):
@@ -983,6 +996,19 @@ class TestBarWrapper:
         for t in subfig.data:
             assert t.xaxis == "x2"
             assert t.yaxis == "y2"
+
+    def test_bar_zero_columns_with_existing_fig(self):
+        """0-column Bar on an existing figure should not capture pre-existing traces."""
+        existing_fig = make_figure()
+        existing_fig.add_trace(go.Scatter(x=[1, 2], y=[10, 20], name="existing"))
+        bar = Bar(data=np.empty((2, 0)), fig=existing_fig)
+        assert bar.traces == ()
+        assert len(existing_fig.data) == 1
+        assert list(existing_fig.data[0].y) == [10, 20]
+
+        bar_empty_names = Bar(trace_names=[], fig=existing_fig)
+        assert bar_empty_names.traces == ()
+        assert len(existing_fig.data) == 1
 
 
 class TestHistogramWrapper:
@@ -1023,6 +1049,35 @@ class TestHistogramWrapper:
             np.testing.assert_array_equal(t.x, df.values[:, i])
             assert t.y is None
 
+    def test_histogram_zero_columns_with_existing_fig(self):
+        """0-column Histogram on an existing figure should not capture pre-existing traces."""
+        existing_fig = make_figure()
+        existing_fig.add_trace(go.Scatter(x=[1, 2], y=[10, 20], name="existing"))
+        hist = Histogram(data=np.empty((2, 0)), fig=existing_fig)
+        assert hist.traces == ()
+        assert len(existing_fig.data) == 1
+        assert list(existing_fig.data[0].y) == [10, 20]
+
+        hist_empty_names = Histogram(trace_names=[], fig=existing_fig)
+        assert hist_empty_names.traces == ()
+        assert len(existing_fig.data) == 1
+
+    def test_histogram_all_nan_and_empty_with_quantiles(self):
+        """Histogram quantile filtering should handle all-NaN and 0-row inputs without crashing."""
+        hist_nan = Histogram(data=np.array([np.nan, np.nan]), from_quantile=0.1, to_quantile=0.9)
+        assert len(hist_nan.traces) == 1
+        assert len(hist_nan.traces[0].x) == 0
+
+        hist_empty = Histogram(data=np.empty((0, 1)), from_quantile=0.1, to_quantile=0.9)
+        assert len(hist_empty.traces) == 1
+        assert len(hist_empty.traces[0].x) == 0
+
+        # Mixed columns: one all-NaN, one valid
+        mixed = np.column_stack([np.array([np.nan, np.nan, np.nan]), np.array([1.0, 2.0, 3.0])])
+        hist_mixed = Histogram(data=mixed, trace_names=["nan_col", "val_col"], from_quantile=0.25, to_quantile=0.75)
+        assert len(hist_mixed.traces[0].x) == 0
+        np.testing.assert_array_equal(hist_mixed.traces[1].x, np.array([2.0]))
+
 
 class TestHeatmapWrapper:
     def test_heatmap_creation(self):
@@ -1043,6 +1098,17 @@ class TestHeatmapWrapper:
         new_data = heatmap_data * 10
         hm.update(new_data)
         np.testing.assert_array_equal(hm.traces[0].z, new_data)
+
+    def test_heatmap_empty_zero_by_zero(self):
+        """(0, 0) Heatmap should not divide by zero when computing figure dimensions."""
+        hm_data = Heatmap(data=np.empty((0, 0)))
+        assert len(hm_data.traces) == 1
+        assert isinstance(hm_data.traces[0], go.Heatmap)
+        assert hm_data.traces[0].z.shape == (0, 0)
+
+        hm_labels = Heatmap(x_labels=[], y_labels=[])
+        assert len(hm_labels.traces) == 1
+        assert isinstance(hm_labels.traces[0], go.Heatmap)
 
 
 class TestGaugeWrapper:
@@ -1065,6 +1131,35 @@ class TestBoxWrapper:
             assert isinstance(trace, go.Box)
         names = {t.name for t in box.traces}
         assert names == {"a", "b"}
+
+    def test_box_zero_columns_with_existing_fig(self):
+        """0-column Box on an existing figure should not capture pre-existing traces."""
+        existing_fig = make_figure()
+        existing_fig.add_trace(go.Scatter(x=[1, 2], y=[10, 20], name="existing"))
+        box = Box(data=np.empty((2, 0)), fig=existing_fig)
+        assert box.traces == ()
+        assert len(existing_fig.data) == 1
+        assert list(existing_fig.data[0].y) == [10, 20]
+
+        box_empty_names = Box(trace_names=[], fig=existing_fig)
+        assert box_empty_names.traces == ()
+        assert len(existing_fig.data) == 1
+
+    def test_box_all_nan_and_empty_with_quantiles(self):
+        """Box quantile filtering should handle all-NaN and 0-row inputs without crashing."""
+        box_nan = Box(data=np.array([np.nan, np.nan]), from_quantile=0.1, to_quantile=0.9)
+        assert len(box_nan.traces) == 1
+        assert len(box_nan.traces[0].y) == 0
+
+        box_empty = Box(data=np.empty((0, 1)), from_quantile=0.1, to_quantile=0.9)
+        assert len(box_empty.traces) == 1
+        assert len(box_empty.traces[0].y) == 0
+
+        # Mixed columns: one all-NaN, one valid
+        mixed = np.column_stack([np.array([np.nan, np.nan, np.nan]), np.array([1.0, 2.0, 3.0])])
+        box_mixed = Box(data=mixed, trace_names=["nan_col", "val_col"], from_quantile=0.25, to_quantile=0.75)
+        assert len(box_mixed.traces[0].y) == 0
+        np.testing.assert_array_equal(box_mixed.traces[1].y, np.array([2.0]))
 
 
 class TestVolumeWrapper:
