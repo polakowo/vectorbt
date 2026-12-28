@@ -3101,6 +3101,32 @@ class TestAccessors:
         pd.testing.assert_frame_equal(prices, prices_before)
         pd.testing.assert_frame_equal(other, other_before)
 
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64, "Int64"])
+    def test_align_exact_integer_ids(self, dtype):
+        """A missing ID must not collapse neighboring integer keys during arithmetic."""
+        first = 2**53
+        ids = pd.Index([first, first + 1], dtype=dtype)
+        columns = pd.MultiIndex(
+            levels=[ids, ["X", "Z"]], codes=[[0, 1, -1], [0, 0, 1]], names=["id", "venue"]
+        )
+        quantities = pd.DataFrame([[2, 7, 1]], columns=columns)
+        prices = pd.DataFrame([[200, 100, 300]], columns=columns[[1, 0, 2]])
+        expected = pd.DataFrame([[1400, 200, 300]], columns=prices.columns)
+        pd.testing.assert_frame_equal(prices.vbt * quantities, expected)
+
+    @pytest.mark.parametrize("dtype", [np.int64, np.uint64, "Int64"])
+    def test_align_to_absent_integer_key(self, dtype):
+        """Both levels exist separately, but the second ID has no price at venue X."""
+        first = 2**53
+        ids = pd.Index([first, first + 1], dtype=dtype)
+        columns = pd.MultiIndex(
+            levels=[ids, ["X", "Y", "Z"]], codes=[[0, 1, -1], [0, 1, 2]], names=["id", "venue"]
+        )
+        prices = pd.DataFrame([[100, 200, 300]], columns=columns)
+        target = pd.DataFrame([[0]], columns=pd.MultiIndex.from_tuples([(first + 1, "X")], names=columns.names))
+        with pytest.raises(ValueError, match="Values in second index"):
+            prices.vbt.align_to(target)
+
     @pytest.mark.parametrize("axis", [0, 1])
     @pytest.mark.parametrize("empty", [False, True])
     def test_align_to_missing_keys_from_empty_source(self, axis, empty):

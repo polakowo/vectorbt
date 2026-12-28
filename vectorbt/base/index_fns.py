@@ -259,6 +259,16 @@ def _align_index_to(a: tp.Array1d, b: tp.Array1d) -> tp.Array1d:
     return idxs
 
 
+def _alignment_level(index: pd.MultiIndex, level: int) -> tp.Index:
+    """Expand a level without rounding integer labels when a code is missing."""
+    labels = index.levels[level]
+    codes = index.codes[level]
+    if pd.api.types.is_integer_dtype(labels.dtype) and np.any(codes == -1):
+        # get_level_values would promote native integers to float64 to accommodate NaN.
+        return labels.astype(object).take(codes, allow_fill=True, fill_value=np.nan)
+    return index.get_level_values(level)
+
+
 def align_index_to(index1: tp.Index, index2: tp.Index) -> tp.Union[slice, tp.Array1d]:
     """Align `index1` to have the same shape as `index2` if they have any levels in common.
 
@@ -294,11 +304,9 @@ def align_index_to(index1: tp.Index, index2: tp.Index) -> tp.Union[slice, tp.Arr
     # Factorize common levels, including missing values, into comparable integer keys.
     factorized = []
     for k, v in mapper.items():
-        factorized.append(
-            pd.factorize(pd.concat((index1.get_level_values(k).to_series(), index2.get_level_values(v).to_series())))[
-                0
-            ],
-        )
+        level1 = _alignment_level(index1, k)
+        level2 = _alignment_level(index2, v)
+        factorized.append(pd.factorize(pd.concat((level1.to_series(), level2.to_series())))[0])
     stacked = np.transpose(np.stack(factorized))
     indices1 = stacked[: len(index1)]
     indices2 = stacked[len(index1) :]
