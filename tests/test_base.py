@@ -932,6 +932,50 @@ class TestArrayWrapper:
         pd.testing.assert_index_equal(df4_grouped_wrapper.dummy().index, df4_grouped_wrapper.index)
         pd.testing.assert_index_equal(df4_grouped_wrapper.dummy().columns, df4_grouped_wrapper.get_columns())
 
+    def test_fill_reduced(self):
+        assert sr2_wrapper.fill_reduced(0.0) == 0.0
+        assert array_wrapper.ArrayWrapper.from_obj(sr1).fill_reduced(0.0) == 0.0
+        pd.testing.assert_series_equal(
+            df2_wrapper.fill_reduced(0.0),
+            pd.Series([0.0], index=df2_wrapper.columns),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns),
+        )
+        df3_wrapper = array_wrapper.ArrayWrapper.from_obj(df3)
+        pd.testing.assert_series_equal(
+            df3_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df3_wrapper.columns),
+        )
+        assert sr2_grouped_wrapper.fill_reduced(0.0) == 0.0
+        pd.testing.assert_series_equal(
+            df4_grouped_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0], index=df4_grouped_wrapper.get_columns()),
+        )
+        pd.testing.assert_series_equal(
+            df4_grouped_wrapper.fill_reduced(0.0, group_by=False),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns),
+        )
+        assert df4_wrapper.fill_reduced(0.0, group_by=True) == 0.0
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(0, name_or_index="test", dtype=np.float64),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns, name="test", dtype=np.float64),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(np.nan, fillna=-1.0),
+            pd.Series([-1.0, -1.0, -1.0], index=df4_wrapper.columns),
+        )
+        assert sr2_wrapper.fill_reduced(1, to_index=True) == "y2"
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(1, to_index=True),
+            pd.Series(["y6", "y6", "y6"], index=df4_wrapper.columns),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.replace(freq="D").fill_reduced(2, to_timedelta=True),
+            pd.Series([pd.Timedelta(days=2)] * 3, index=df4_wrapper.columns),
+        )
+
 
 sr2_wrapping = array_wrapper.Wrapping(sr2_wrapper)
 df4_wrapping = array_wrapper.Wrapping(df4_wrapper)

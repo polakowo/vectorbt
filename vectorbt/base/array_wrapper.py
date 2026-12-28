@@ -721,10 +721,10 @@ class ArrayWrapper(Configured, PandasIndexer):
         _self = self.resolve(group_by=group_by)
         return _self.wrap(np.full(_self.shape_2d, fill_value), **kwargs)
 
-    def fill_reduced(self, fill_value: tp.Scalar, group_by: tp.GroupByLike = None, **kwargs) -> tp.SeriesFrame:
+    def fill_reduced(self, fill_value: tp.Scalar, group_by: tp.GroupByLike = None, **kwargs) -> tp.MaybeSeries:
         """Fill a reduced Series/DataFrame."""
         _self = self.resolve(group_by=group_by)
-        return _self.wrap(np.full(_self.shape_2d[1], fill_value), **kwargs)
+        return _self.wrap_reduced(np.full(_self.shape_2d[1], fill_value), **kwargs)
 
 
 WrappingT = tp.TypeVar("WrappingT", bound="Wrapping")
