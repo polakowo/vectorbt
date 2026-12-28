@@ -3330,6 +3330,69 @@ class TestBasic:
         assert vbt.indicators.nb._true_range_distance_nb(a, b) == expected
         assert vbt.indicators.nb._true_range_distance_nb(b, a) == expected
 
+    @pytest.mark.parametrize(
+        "dtype,high_val,low_val,close_val",
+        [
+            pytest.param(np.int8, 100, -100, 0, id="int8-overflow"),
+            pytest.param(np.int8, 127, -128, 0, id="int8-full-span"),
+            pytest.param(np.int16, 20000, -20000, 0, id="int16-overflow"),
+            pytest.param(np.int32, 2**30, -(2**30), 0, id="int32-overflow"),
+            pytest.param(np.int64, 2**62, -(2**62), 0, id="int64-overflow"),
+            pytest.param(np.int64, 2**63 - 1, -(2**63), 0, id="int64-full-span"),
+            pytest.param(np.int64, -(2**62), 2**62, 0, id="int64-inverted-underflow"),
+        ],
+    )
+    @pytest.mark.parametrize("order", ["C", "F"])
+    def test_true_range_signed_high_low_overflow(self, dtype, high_val, low_val, close_val, order):
+        high = np.array([[high_val, high_val], [high_val, high_val]], dtype=dtype, order=order)
+        low = np.array([[low_val, low_val], [low_val, low_val]], dtype=dtype, order=order)
+        close = np.array([[close_val, close_val], [close_val, close_val]], dtype=dtype, order=order)
+        hl = float(high_val - low_val)
+        tr_row1 = max(hl, float(abs(high_val - close_val)), float(abs(low_val - close_val)))
+        expected = np.array([[hl, hl], [tr_row1, tr_row1]])
+        np.testing.assert_array_equal(vbt.indicators.nb.true_range_nb(high, low, close), expected)
+        np.testing.assert_array_equal(
+            vbt.indicators.nb.true_range_nb(high[:, :1], low[:, :1], close[:, :1]), expected[:, :1]
+        )
+        for engine in ("numba", "auto"):
+            np.testing.assert_array_equal(vbt.indicators.dispatch.true_range(high, low, close, engine=engine), expected)
+
+    @pytest.mark.parametrize("dtype", [np.uint8, np.uint16, np.uint32, np.uint64])
+    @pytest.mark.parametrize("order", ["C", "F"])
+    def test_true_range_unsigned_inverted_bar(self, dtype, order):
+        high = np.array([[5, 10], [5, 10], [12, 5]], dtype=dtype, order=order)
+        low = np.array([[8, 15], [8, 15], [15, 20]], dtype=dtype, order=order)
+        close = np.array([[6, 12], [6, 12], [13, 10]], dtype=dtype, order=order)
+        # Row 0 uses signed high - low (-3, -5); later rows take max with |high - prev_close| and |low - prev_close|.
+        expected = np.array([[-3.0, -5.0], [2.0, 3.0], [9.0, 8.0]])
+        np.testing.assert_array_equal(vbt.indicators.nb.true_range_nb(high, low, close), expected)
+        np.testing.assert_array_equal(
+            vbt.indicators.nb.true_range_nb(high[:, :1], low[:, :1], close[:, :1]), expected[:, :1]
+        )
+        for engine in ("numba", "auto"):
+            np.testing.assert_array_equal(vbt.indicators.dispatch.true_range(high, low, close, engine=engine), expected)
+
+    def test_true_range_uint64_inverted_unit_precision(self):
+        high = np.array([[2**64 - 4], [2**64 - 4]], dtype=np.uint64)
+        low = np.array([[2**64 - 3], [2**64 - 3]], dtype=np.uint64)
+        close = np.array([[2**64 - 4], [2**64 - 4]], dtype=np.uint64)
+        np.testing.assert_array_equal(vbt.indicators.nb.true_range_nb(high, low, close), np.array([[-1.0], [1.0]]))
+
+    @pytest.mark.parametrize(
+        "a,b",
+        [
+            pytest.param(np.int8(-128), np.uint64(2**64 - 1), id="int8-min-uint64-max"),
+            pytest.param(np.int64(-1), np.uint64(2**53 + 1), id="int64-neg1-uint64-exact"),
+            pytest.param(np.int64(-(2**63)), np.uint64(2**64 - 1), id="int64-min-uint64-max"),
+        ],
+    )
+    def test_true_range_diff_mixed_signed_uint64(self, a, b):
+        expected = float(int(a) - int(b))
+        assert vbt.indicators.nb._true_range_diff_nb(a, b) == expected
+        assert vbt.indicators.nb._true_range_diff_nb(b, a) == -expected
+        assert vbt.indicators.nb._true_range_distance_nb(a, b) == abs(expected)
+        assert vbt.indicators.nb._true_range_distance_nb(b, a) == abs(expected)
+
     def test_ATR_integer_precision_unoptimized(self, tmp_path):
         # Reuse the precision cases in a fresh process/cache so optimization cannot mask overflow.
         script = """

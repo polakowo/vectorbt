@@ -270,24 +270,54 @@ def macd_apply_nb(
     return macd_ts, signal_ts
 
 
-@njit(cache=True)
-def _true_range_distance_nb(a: tp.Scalar, b: tp.Scalar) -> tp.Scalar:
-    """Calculate a price distance without overflowing integer subtraction."""
+@njit(cache=True, inline="always")
+def _true_range_diff_nb(a: tp.Scalar, b: tp.Scalar) -> tp.Scalar:
+    """Calculate a signed price difference without overflowing integer subtraction."""
     integer_types = (np.int8, np.int16, np.int32, np.int64, np.uint8, np.uint16, np.uint32)
+    signed_types = (np.int8, np.int16, np.int32, np.int64)
+    unsigned_types = (np.uint8, np.uint16, np.uint32, np.uint64)
     if isinstance(a, integer_types) and isinstance(b, integer_types):
         # Flipping the sign bit maps signed order to uint64 order without losing unit differences.
         unsigned_a = np.uint64(a) ^ np.uint64(1 << 63)
         unsigned_b = np.uint64(b) ^ np.uint64(1 << 63)
-        return float(unsigned_a - unsigned_b) if unsigned_a >= unsigned_b else float(unsigned_b - unsigned_a)
-    if isinstance(a, np.uint64) or isinstance(b, np.uint64):
-        return abs(a - b) if a >= b else abs(b - a)
-    return abs(a - b)
+        return float(unsigned_a - unsigned_b) if unsigned_a >= unsigned_b else -float(unsigned_b - unsigned_a)
+    if isinstance(a, unsigned_types) and isinstance(b, unsigned_types):
+        unsigned_a = np.uint64(a)
+        unsigned_b = np.uint64(b)
+        return float(unsigned_a - unsigned_b) if unsigned_a >= unsigned_b else -float(unsigned_b - unsigned_a)
+    if isinstance(a, signed_types) and isinstance(b, np.uint64):
+        if a < 0:
+            neg_a = np.uint64(1 << 63) - (np.uint64(a) ^ np.uint64(1 << 63))
+            if b <= ~np.uint64(0) - neg_a:
+                return -float(b + neg_a)
+            return -(float(b) + float(neg_a))
+        unsigned_a = np.uint64(a)
+        return float(unsigned_a - b) if unsigned_a >= b else -float(b - unsigned_a)
+    if isinstance(a, np.uint64) and isinstance(b, signed_types):
+        if b < 0:
+            neg_b = np.uint64(1 << 63) - (np.uint64(b) ^ np.uint64(1 << 63))
+            if a <= ~np.uint64(0) - neg_b:
+                return float(a + neg_b)
+            return float(a) + float(neg_b)
+        unsigned_b = np.uint64(b)
+        return float(a - unsigned_b) if a >= unsigned_b else -float(unsigned_b - a)
+    return a - b
+
+
+@njit(cache=True, inline="always")
+def _true_range_distance_nb(a: tp.Scalar, b: tp.Scalar) -> tp.Scalar:
+    """Calculate a price distance without overflowing integer subtraction."""
+    return abs(_true_range_diff_nb(a, b))
 
 
 @njit(cache=True, inline="always")
 def _true_range_from_close_nb(high: tp.Scalar, low: tp.Scalar, prev_close: tp.Scalar) -> tp.Scalar:
     """Calculate one true range while retaining integer distance precision."""
-    return max(high - low, _true_range_distance_nb(high, prev_close), _true_range_distance_nb(low, prev_close))
+    return max(
+        _true_range_diff_nb(high, low),
+        _true_range_distance_nb(high, prev_close),
+        _true_range_distance_nb(low, prev_close),
+    )
 
 
 @njit(cache=True)
@@ -297,7 +327,7 @@ def true_range_nb(high: tp.Array2d, low: tp.Array2d, close: tp.Array2d) -> tp.Ar
     if tr.shape[0] == 0:
         return tr
     for col in range(tr.shape[1]):
-        tr[0, col] = high[0, col] - low[0, col]
+        tr[0, col] = _true_range_diff_nb(high[0, col], low[0, col])
     if tr.shape[1] == 1:
         for i in range(1, tr.shape[0]):
             tr[i, 0] = _true_range_from_close_nb(high[i, 0], low[i, 0], close[i - 1, 0])
