@@ -266,7 +266,7 @@ class StatsBuilderMixin(metaclass=MetaStatsBuilderMixin):
             tags = reself.stats_defaults.get("tags", "all")
         if isinstance(tags, str) and tags == "all":
             tags = None
-        if isinstance(tags, (str, tuple)):
+        if isinstance(tags, str):
             tags = [tags]
 
         # Bring to the same shape
