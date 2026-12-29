@@ -3895,6 +3895,115 @@ class TestGenerators:
             ),
         )
 
+    @pytest.mark.parametrize("exit_pick_first", [True, False])
+    @pytest.mark.parametrize("prob", [0.0, 0.5, 1.0])
+    def test_RPROBCX_entry_pick_first_invariance(self, test_engine, exit_pick_first, prob):
+        entries = pd.DataFrame(
+            [
+                [True, True],
+                [True, False],
+                [False, True],
+                [True, True],
+                [False, True],
+                [True, False],
+            ],
+            columns=["a", "b"],
+        )
+        r_true = vbt.RPROBCX.run(
+            entries,
+            prob=prob,
+            entry_pick_first=True,
+            exit_pick_first=exit_pick_first,
+            seed=seed,
+            engine=test_engine,
+        )
+        r_false = vbt.RPROBCX.run(
+            entries,
+            prob=prob,
+            entry_pick_first=False,
+            exit_pick_first=exit_pick_first,
+            seed=seed,
+            engine=test_engine,
+        )
+        pd.testing.assert_frame_equal(r_false.new_entries, r_true.new_entries)
+        pd.testing.assert_frame_equal(r_false.exits, r_true.exits)
+
+    @pytest.mark.parametrize("exit_pick_first", [True, False])
+    @pytest.mark.parametrize("entry_wait,exit_wait", [(1, 1), (0, 1), (1, 0), (2, 1)])
+    def test_RPROBCX_entry_pick_first_false_parity(self, exit_pick_first, entry_wait, exit_wait):
+        from vectorbt.signals import dispatch as signal_dispatch
+
+        entries = pd.DataFrame(
+            [
+                [True, True],
+                [True, False],
+                [False, True],
+                [True, True],
+                [False, True],
+                [True, False],
+            ],
+            columns=["a", "b"],
+        )
+        prob_arr = np.array(
+            [
+                [0.0, 1.0],
+                [1.0, 0.0],
+                [0.0, 1.0],
+                [1.0, 0.0],
+                [1.0, 1.0],
+                [0.0, 1.0],
+            ],
+            dtype=np.float64,
+        )
+        for prob in (0.0, 1.0, prob_arr):
+            r_nb = vbt.RPROBCX.run(
+                entries,
+                prob=prob,
+                entry_wait=entry_wait,
+                exit_wait=exit_wait,
+                entry_pick_first=False,
+                exit_pick_first=exit_pick_first,
+                seed=seed,
+                engine="numba",
+            )
+            r_rs = vbt.RPROBCX.run(
+                entries,
+                prob=prob,
+                entry_wait=entry_wait,
+                exit_wait=exit_wait,
+                entry_pick_first=False,
+                exit_pick_first=exit_pick_first,
+                seed=seed,
+                engine="rust",
+            )
+            pd.testing.assert_frame_equal(r_rs.new_entries, r_nb.new_entries)
+            pd.testing.assert_frame_equal(r_rs.exits, r_nb.exits)
+
+        d_nb = signal_dispatch.rand_chain_by_prob_apply(
+            entries.to_numpy(),
+            prob_arr,
+            flex_2d=True,
+            entry_wait=entry_wait,
+            exit_wait=exit_wait,
+            entry_pick_first=False,
+            exit_pick_first=exit_pick_first,
+            seed=seed,
+            engine="numba",
+        )
+        d_rs = signal_dispatch.rand_chain_by_prob_apply(
+            entries.to_numpy(),
+            prob_arr,
+            flex_2d=True,
+            entry_wait=entry_wait,
+            exit_wait=exit_wait,
+            entry_pick_first=False,
+            exit_pick_first=exit_pick_first,
+            seed=seed,
+            engine="rust",
+        )
+        np.testing.assert_array_equal(d_rs[0], d_nb[0])
+        np.testing.assert_array_equal(d_rs[1], d_nb[1])
+
     def test_RPROBNX(self):
         rprobnx = vbt.RPROBNX.run(entry_prob=1.0, exit_prob=1.0, input_shape=(5,), seed=seed, engine="numba")
         pd.testing.assert_series_equal(
