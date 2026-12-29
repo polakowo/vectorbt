@@ -267,6 +267,7 @@ import warnings
 
 import numpy as np
 import pandas as pd
+from pandas.tseries.frequencies import to_offset
 
 from vectorbt import _typing as tp
 from vectorbt.base.array_wrapper import ArrayWrapper, Wrapping
@@ -279,6 +280,30 @@ from vectorbt.utils.datetime_ import is_tz_aware, to_timezone
 from vectorbt.utils.decorators import cached_method
 
 __pdoc__ = {}
+
+
+def _to_data_timezone(tz: tp.TimezoneLike) -> tp.tzinfo:
+    """Parse `tz_localize` or `tz_convert`, keeping the daylight saving time rules of a named timezone.
+
+    `to_timezone` may replace a timezone with its UTC offset of today, which is wrong for part of an index."""
+    timezone_ = to_timezone(tz, to_py_timezone=False)
+    if timezone_.utcoffset(None) is None:
+        # The offset depends on the date
+        return timezone_
+    return to_timezone(tz)
+
+
+def _infer_freq(index: pd.DatetimeIndex) -> tp.Optional[tp.Union[str, pd.offsets.BaseOffset]]:
+    """Infer the frequency of an index, including one that is regular only in absolute time.
+
+    Across a clock change, bars a fixed time apart aren't a fixed time apart on the local clock,
+    and `pd.DatetimeIndex.inferred_freq` may then return None."""
+    freq = index.inferred_freq
+    if freq is None and index.tz is not None and len(index) > 2:
+        steps = (index[1:] - index[:-1]).unique()
+        if len(steps) == 1 and steps[0] > pd.Timedelta(0):
+            freq = to_offset(steps[0])
+    return freq
 
 
 class symbol_dict(dict):
@@ -531,15 +556,19 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
             if isinstance(v.index, pd.DatetimeIndex):
                 if tz_localize is not None:
                     if not is_tz_aware(v.index):
-                        v = v.tz_localize(to_timezone(tz_localize))
+                        v = v.tz_localize(_to_data_timezone(tz_localize))
                 if tz_convert is not None:
-                    v = v.tz_convert(to_timezone(tz_convert))
-                v.index.freq = v.index.inferred_freq
+                    v = v.tz_convert(_to_data_timezone(tz_convert))
+                v.index.freq = _infer_freq(v.index)
             data[k] = v
 
         # Align index and columns
         data = cls.align_index(data, missing=missing_index)
         data = cls.align_columns(data, missing=missing_columns)
+        for v in data.values():
+            # Alignment may return an index without a frequency
+            if isinstance(v.index, pd.DatetimeIndex) and v.index.freq is None:
+                v.index.freq = _infer_freq(v.index)
 
         # Create new instance
         symbols = list(data.keys())
@@ -647,9 +676,9 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
             if isinstance(new_obj.index, pd.DatetimeIndex):
                 if self.tz_localize is not None:
                     if not is_tz_aware(new_obj.index):
-                        new_obj = new_obj.tz_localize(to_timezone(self.tz_localize))
+                        new_obj = new_obj.tz_localize(_to_data_timezone(self.tz_localize))
                 if self.tz_convert is not None:
-                    new_obj = new_obj.tz_convert(to_timezone(self.tz_convert))
+                    new_obj = new_obj.tz_convert(_to_data_timezone(self.tz_convert))
 
             new_data[k] = new_obj
 
@@ -682,14 +711,20 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                     v = v.reindex(columns=self.data[k].columns)
                 else:
                     v = v[self.data[k].columns]
+            stored = self.data[k]
+            if isinstance(v.index, pd.DatetimeIndex) and isinstance(stored.index, pd.DatetimeIndex):
+                if v.index.tz is not None and stored.index.tz is not None:
+                    # Stored data may have a fixed offset, and mixing timezones yields an object index
+                    stored = stored.tz_convert(v.index.tz)
+
             # Rows that alignment added for this symbol must not replace stored rows
-            filler = v.index.isin(self.data[k].index) & ~v.index.isin(new_index_by_symbol[k])
-            v = pd.concat((self.data[k], v), axis=0)
+            filler = v.index.isin(stored.index) & ~v.index.isin(new_index_by_symbol[k])
+            v = pd.concat((stored, v), axis=0)
             index = v.index[~v.index.duplicated(keep="last")]
-            v = v[np.concatenate((np.ones(len(self.data[k]), dtype=bool), ~filler))]
+            v = v[np.concatenate((np.ones(len(stored), dtype=bool), ~filler))]
             v = v[~v.index.duplicated(keep="last")].reindex(index)
             if isinstance(v.index, pd.DatetimeIndex):
-                v.index.freq = v.index.inferred_freq
+                v.index.freq = _infer_freq(v.index)
             new_data[k] = v
 
         # Create new instance
