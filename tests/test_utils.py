@@ -2510,6 +2510,23 @@ class TestMapping:
         assert mapping.to_mapping(pd.Index(["Attr1", "Attr2"])) == {0: "Attr1", 1: "Attr2"}
         assert mapping.to_mapping(pd.Series(["Attr1", "Attr2"])) == {0: "Attr1", 1: "Attr2"}
 
+    def test_apply_mapping_ignore_missing_keeps_original(self):
+        m = {"Attr1": 0}
+        assert mapping.apply_mapping("Attr_3", mapping_like=m, ignore_missing=True) == "Attr_3"
+        assert mapping.apply_mapping(["attr_1", "Attr_3"], mapping_like=m, ignore_missing=True) == [0, "Attr_3"]
+        assert list(mapping.apply_mapping(np.array(["attr_1", "Attr_3"]), mapping_like=m, ignore_missing=True)) == [
+            0,
+            "Attr_3",
+        ]
+        assert list(mapping.apply_mapping(pd.Series(["attr_1", "Attr_3"]), mapping_like=m, ignore_missing=True)) == [
+            0,
+            "Attr_3",
+        ]
+        assert list(mapping.apply_mapping(pd.Index(["attr_1", "Attr_3"]), mapping_like=m, ignore_missing=True)) == [
+            0,
+            "Attr_3",
+        ]
+
     def test_apply_mapping(self):
         assert mapping.apply_mapping("Attr1", mapping_like=Enum, reverse=True) == 0
         with pytest.raises(Exception):

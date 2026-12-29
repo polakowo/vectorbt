@@ -120,14 +120,15 @@ def apply_mapping(
     def convert_value(x: tp.Any) -> tp.Any:
         if pd.isnull(x):
             return na_sentinel
-        if isinstance(x, str):
-            x = key_func(x)
+        key = x
+        if isinstance(key, str):
+            key = key_func(key)
         if ignore_missing:
             try:
-                return new_mapping[x]
+                return new_mapping[key]
             except KeyError:
                 return x
-        return new_mapping[x]
+        return new_mapping[key]
 
     if isinstance(obj, (tuple, list, set, frozenset)):
         result = [
