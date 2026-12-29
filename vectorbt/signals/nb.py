@@ -112,7 +112,8 @@ def generate_ex_nb(
                 Setting it to False makes it difficult to tell which exit belongs to which entry.
         skip_until_exit (bool): Whether to skip processing entry signals until the next exit.
 
-            Has only effect when `until_next` is disabled.
+            Has only effect when `until_next` is disabled. If no exit is found,
+            all later entries of the column are skipped.
 
             !!! note
                 Setting it to True makes it difficult to tell which exit belongs to which entry.
@@ -140,6 +141,9 @@ def generate_ex_nb(
                 # Run the UDF
                 idxs = exit_choice_func_nb(from_i, to_i, col, *args)
                 if len(idxs) == 0:
+                    if skip_until_exit and not until_next:
+                        # This entry never exits, so there is no next exit to resume from
+                        break
                     continue
                 if pick_first:
                     first_i = idxs[0]
