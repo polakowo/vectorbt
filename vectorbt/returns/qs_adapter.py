@@ -148,7 +148,8 @@ def attach_qs_methods(cls: tp.Type[tp.T], replace_signature: bool = True) -> tp.
                         else:
                             pass_kwargs[arg_name] = kwargs[arg_name]
 
-                    if "benchmark" in pass_kwargs:
+                    # QuantStats also accepts a ticker or None to disable a default benchmark.
+                    if isinstance(pass_kwargs.get("benchmark"), (pd.Series, pd.DataFrame)):
                         if isinstance(pass_kwargs["benchmark"], pd.DataFrame):
                             bm_null_mask = pass_kwargs["benchmark"].isnull().any(axis=1)
                         else:

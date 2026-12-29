@@ -1437,6 +1437,27 @@ class TestAccessors:
         pd.testing.assert_index_equal(stats_df.index, rets.vbt.returns.wrapper.columns)
         pd.testing.assert_index_equal(stats_df.columns, stats_index)
 
+    def test_qs_disable_benchmark(self):
+        pytest.importorskip("quantstats")
+        index = pd.date_range("2020-01-01", periods=100)
+        returns = pd.Series(np.sin(np.arange(100)) / 100, index=index)
+        adapter = returns.vbt.returns(benchmark_rets=returns.shift()).qs
+        result = adapter.metrics_report(benchmark=None, display=False)
+        expected = returns.vbt.returns.qs.metrics_report(display=False)
+        pd.testing.assert_frame_equal(result, expected)
+
+    def test_qs_ticker_benchmark(self, monkeypatch):
+        qs = pytest.importorskip("quantstats")
+        benchmark = benchmark_rets["a"].dropna()
+
+        def download_returns(ticker, *args, **kwargs):
+            assert ticker == "SPY"
+            return benchmark.copy()
+
+        monkeypatch.setattr(qs.utils, "download_returns", download_returns)
+        result = rets["a"].vbt.returns.qs.r_squared(benchmark="SPY")
+        assert isclose(result, qs.stats.r_squared(rets["a"].dropna(), benchmark=benchmark))
+
     def test_qs(self):
         if qs_available:
             pd.testing.assert_series_equal(
