@@ -7,12 +7,23 @@ import numpy as np
 
 from vectorbt import _typing as tp
 from vectorbt._engine import (
+    RustSupport,
     array_compatible_with_rust,
     prepare_array_for_rust,
     combine_rust_support,
     matching_shape_compatible_with_rust,
+    non_neg_int_compatible_with_rust,
     resolve_engine,
 )
+
+
+def _non_neg_ints_compatible_with_rust(name: str, values: tp.Sequence[int]) -> RustSupport:
+    """Return whether a sequence of integer parameters can be passed to Rust as `Vec<usize>`."""
+    for value in values:
+        support = non_neg_int_compatible_with_rust(name, value)
+        if not support.supported:
+            return support
+    return RustSupport(True)
 
 
 def ma(
@@ -23,7 +34,13 @@ def ma(
     engine: tp.Optional[str] = None,
 ) -> tp.Array2d:
     """Engine-neutral `vectorbt.indicators.nb.ma_nb`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(a))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(a),
+            non_neg_int_compatible_with_rust("window", window),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import ma_rs
 
@@ -43,7 +60,14 @@ def mstd(
     engine: tp.Optional[str] = None,
 ) -> tp.Array2d:
     """Engine-neutral `vectorbt.indicators.nb.mstd_nb`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(a))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(a),
+            non_neg_int_compatible_with_rust("window", window),
+            non_neg_int_compatible_with_rust("ddof", ddof),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import mstd_rs
 
@@ -62,7 +86,13 @@ def ma_cache(
     engine: tp.Optional[str] = None,
 ) -> dict:
     """Caching function for `vectorbt.indicators.basic.MA`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            _non_neg_ints_compatible_with_rust("windows", windows),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import ma_cache_rs
 
@@ -82,7 +112,13 @@ def ma_apply(
     engine: tp.Optional[str] = None,
 ) -> tp.Array2d:
     """Apply function for `vectorbt.indicators.basic.MA`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            non_neg_int_compatible_with_rust("window", window),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import ma_apply_rs
 
@@ -102,7 +138,14 @@ def mstd_cache(
     engine: tp.Optional[str] = None,
 ) -> dict:
     """Caching function for `vectorbt.indicators.basic.MSTD`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            _non_neg_ints_compatible_with_rust("windows", windows),
+            non_neg_int_compatible_with_rust("ddof", ddof),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import mstd_cache_rs
 
@@ -123,7 +166,14 @@ def mstd_apply(
     engine: tp.Optional[str] = None,
 ) -> tp.Array2d:
     """Apply function for `vectorbt.indicators.basic.MSTD`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            non_neg_int_compatible_with_rust("window", window),
+            non_neg_int_compatible_with_rust("ddof", ddof),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import mstd_apply_rs
 
@@ -144,7 +194,14 @@ def bb_cache(
     engine: tp.Optional[str] = None,
 ) -> tp.Tuple[dict, dict]:
     """Caching function for `vectorbt.indicators.basic.BBANDS`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            _non_neg_ints_compatible_with_rust("windows", windows),
+            non_neg_int_compatible_with_rust("ddof", ddof),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import bb_cache_rs
 
@@ -167,7 +224,14 @@ def bb_apply(
     engine: tp.Optional[str] = None,
 ) -> tp.Tuple[tp.Array2d, tp.Array2d, tp.Array2d]:
     """Apply function for `vectorbt.indicators.basic.BBANDS`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            non_neg_int_compatible_with_rust("window", window),
+            non_neg_int_compatible_with_rust("ddof", ddof),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import bb_apply_rs
 
@@ -186,7 +250,13 @@ def rsi_cache(
     engine: tp.Optional[str] = None,
 ) -> dict:
     """Caching function for `vectorbt.indicators.basic.RSI`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            _non_neg_ints_compatible_with_rust("windows", windows),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import rsi_cache_rs
 
@@ -206,7 +276,13 @@ def rsi_apply(
     engine: tp.Optional[str] = None,
 ) -> tp.Array2d:
     """Apply function for `vectorbt.indicators.basic.RSI`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            non_neg_int_compatible_with_rust("window", window),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import rsi_apply_rs
 
@@ -236,6 +312,8 @@ def stoch_cache(
             array_compatible_with_rust(close),
             matching_shape_compatible_with_rust("low", high, low),
             matching_shape_compatible_with_rust("close", high, close),
+            _non_neg_ints_compatible_with_rust("k_windows", k_windows),
+            _non_neg_ints_compatible_with_rust("d_windows", d_windows),
         ),
     )
     if eng == "rust":
@@ -270,6 +348,8 @@ def stoch_apply(
             array_compatible_with_rust(close),
             matching_shape_compatible_with_rust("low", high, low),
             matching_shape_compatible_with_rust("close", high, close),
+            non_neg_int_compatible_with_rust("k_window", k_window),
+            non_neg_int_compatible_with_rust("d_window", d_window),
         ),
     )
     if eng == "rust":
@@ -295,7 +375,15 @@ def macd_cache(
     engine: tp.Optional[str] = None,
 ) -> dict:
     """Caching function for `vectorbt.indicators.basic.MACD`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            _non_neg_ints_compatible_with_rust("fast_windows", fast_windows),
+            _non_neg_ints_compatible_with_rust("slow_windows", slow_windows),
+            _non_neg_ints_compatible_with_rust("signal_windows", signal_windows),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import macd_cache_rs
 
@@ -318,7 +406,15 @@ def macd_apply(
     engine: tp.Optional[str] = None,
 ) -> tp.Tuple[tp.Array2d, tp.Array2d]:
     """Apply function for `vectorbt.indicators.basic.MACD`."""
-    eng = resolve_engine(engine, supports_rust=array_compatible_with_rust(close))
+    eng = resolve_engine(
+        engine,
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(close),
+            non_neg_int_compatible_with_rust("fast_window", fast_window),
+            non_neg_int_compatible_with_rust("slow_window", slow_window),
+            non_neg_int_compatible_with_rust("signal_window", signal_window),
+        ),
+    )
     if eng == "rust":
         from vectorbt_rust.indicators import macd_apply_rs
 
@@ -385,6 +481,7 @@ def atr_cache(
             array_compatible_with_rust(close),
             matching_shape_compatible_with_rust("low", high, low),
             matching_shape_compatible_with_rust("close", high, close),
+            _non_neg_ints_compatible_with_rust("windows", windows),
         ),
     )
     if eng == "rust":
@@ -421,6 +518,7 @@ def atr_apply(
             matching_shape_compatible_with_rust("low", high, low),
             matching_shape_compatible_with_rust("close", high, close),
             matching_shape_compatible_with_rust("tr", high, tr),
+            non_neg_int_compatible_with_rust("window", window),
         ),
     )
     if eng == "rust":

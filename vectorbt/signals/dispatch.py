@@ -17,6 +17,7 @@ from vectorbt._engine import (
     combine_rust_support,
     matching_shape_compatible_with_rust,
     non_neg_array_compatible_with_rust,
+    non_neg_int_compatible_with_rust,
     resolve_engine,
     resolve_random_engine,
     seed_for_rust,
@@ -150,8 +151,11 @@ def generate_rand(
     eng = resolve_engine(
         engine,
         supports_rust=combine_rust_support(
+            non_neg_int_compatible_with_rust("shape[0]", shape[0]),
+            non_neg_int_compatible_with_rust("shape[1]", shape[1]),
             non_neg_array_compatible_with_rust("n", n),
             array_shape_compatible_with_rust("n", n, (shape[1],)),
+            non_neg_int_compatible_with_rust("seed", seed),
         ),
     )
     if eng == "rust":
@@ -181,7 +185,10 @@ def generate_rand_by_prob(
     eng = resolve_engine(
         engine,
         supports_rust=combine_rust_support(
+            non_neg_int_compatible_with_rust("shape[0]", shape[0]),
+            non_neg_int_compatible_with_rust("shape[1]", shape[1]),
             flex_array_compatible_with_rust("prob", prob, shape, np.float64, flex_2d),
+            non_neg_int_compatible_with_rust("seed", seed),
         ),
     )
     if eng == "rust":
@@ -210,7 +217,11 @@ def generate_rand_ex(
         return generate_rand_ex_nb(entries, wait, until_next, skip_until_exit, seed=seed)
     eng = resolve_engine(
         engine,
-        supports_rust=array_compatible_with_rust(entries, dtype=np.bool_),
+        supports_rust=combine_rust_support(
+            array_compatible_with_rust(entries, dtype=np.bool_),
+            non_neg_int_compatible_with_rust("wait", wait),
+            non_neg_int_compatible_with_rust("seed", seed),
+        ),
     )
     if eng == "rust":
         from vectorbt_rust.signals import generate_rand_ex_rs
@@ -251,6 +262,8 @@ def generate_rand_ex_by_prob(
         supports_rust=combine_rust_support(
             array_compatible_with_rust(entries, dtype=np.bool_),
             flex_array_compatible_with_rust("prob", prob, entries.shape, np.float64, flex_2d),
+            non_neg_int_compatible_with_rust("wait", wait),
+            non_neg_int_compatible_with_rust("seed", seed),
         ),
     )
     if eng == "rust":
@@ -289,8 +302,13 @@ def generate_rand_enex(
     eng = resolve_engine(
         engine,
         supports_rust=combine_rust_support(
+            non_neg_int_compatible_with_rust("shape[0]", shape[0]),
+            non_neg_int_compatible_with_rust("shape[1]", shape[1]),
             non_neg_array_compatible_with_rust("n", n),
             array_shape_compatible_with_rust("n", n, (shape[1],)),
+            non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+            non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+            non_neg_int_compatible_with_rust("seed", seed),
         ),
     )
     if eng == "rust":
@@ -319,7 +337,18 @@ def rand_enex_apply(
         n,
         entry_wait,
         exit_wait,
-        seed=seed_for_rust(seed, engine, non_neg_array_compatible_with_rust("n", n)),
+        seed=seed_for_rust(
+            seed,
+            engine,
+            combine_rust_support(
+                non_neg_int_compatible_with_rust("shape[0]", input_shape[0]),
+                non_neg_int_compatible_with_rust("shape[1]", input_shape[1]),
+                non_neg_array_compatible_with_rust("n", n),
+                non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+                non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+                non_neg_int_compatible_with_rust("seed", seed),
+            ),
+        ),
         engine=engine,
     )
 
@@ -355,8 +384,13 @@ def generate_rand_enex_by_prob(
     eng = resolve_engine(
         engine,
         supports_rust=combine_rust_support(
+            non_neg_int_compatible_with_rust("shape[0]", shape[0]),
+            non_neg_int_compatible_with_rust("shape[1]", shape[1]),
             flex_array_compatible_with_rust("entry_prob", entry_prob, shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("exit_prob", exit_prob, shape, np.float64, flex_2d),
+            non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+            non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+            non_neg_int_compatible_with_rust("seed", seed),
         ),
     )
     if eng == "rust":
@@ -412,6 +446,7 @@ def generate_stop_ex(
             matching_shape_compatible_with_rust("ts", entries, ts),
             flex_array_compatible_with_rust("stop", stop, entries.shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("trailing", trailing, entries.shape, np.bool_, flex_2d),
+            non_neg_int_compatible_with_rust("wait", wait),
         ),
     )
     if eng == "rust":
@@ -467,6 +502,8 @@ def generate_stop_enex(
             matching_shape_compatible_with_rust("ts", entries, ts),
             flex_array_compatible_with_rust("stop", stop, entries.shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("trailing", trailing, entries.shape, np.bool_, flex_2d),
+            non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+            non_neg_int_compatible_with_rust("exit_wait", exit_wait),
         ),
     )
     if eng == "rust":
@@ -532,6 +569,7 @@ def generate_ohlc_stop_ex(
             flex_array_compatible_with_rust("sl_trail", sl_trail, entries.shape, np.bool_, flex_2d),
             flex_array_compatible_with_rust("tp_stop", tp_stop, entries.shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("reverse", reverse, entries.shape, np.bool_, flex_2d),
+            non_neg_int_compatible_with_rust("wait", wait),
         ),
     )
     if eng == "rust":
@@ -600,7 +638,16 @@ def rand_apply(
     return generate_rand(
         input_shape,
         n,
-        seed=seed_for_rust(seed, engine, non_neg_array_compatible_with_rust("n", n)),
+        seed=seed_for_rust(
+            seed,
+            engine,
+            combine_rust_support(
+                non_neg_int_compatible_with_rust("shape[0]", input_shape[0]),
+                non_neg_int_compatible_with_rust("shape[1]", input_shape[1]),
+                non_neg_array_compatible_with_rust("n", n),
+                non_neg_int_compatible_with_rust("seed", seed),
+            ),
+        ),
         engine=engine,
     )
 
@@ -620,7 +667,15 @@ def rand_ex_apply(
         wait,
         until_next,
         skip_until_exit,
-        seed=seed_for_rust(seed, engine, array_compatible_with_rust(entries, dtype=np.bool_)),
+        seed=seed_for_rust(
+            seed,
+            engine,
+            combine_rust_support(
+                array_compatible_with_rust(entries, dtype=np.bool_),
+                non_neg_int_compatible_with_rust("wait", wait),
+                non_neg_int_compatible_with_rust("seed", seed),
+            ),
+        ),
         engine=engine,
     )
 
@@ -665,6 +720,8 @@ def generate_ohlc_stop_enex(
             flex_array_compatible_with_rust("sl_trail", sl_trail, entries.shape, np.bool_, flex_2d),
             flex_array_compatible_with_rust("tp_stop", tp_stop, entries.shape, np.float64, flex_2d),
             flex_array_compatible_with_rust("reverse", reverse, entries.shape, np.bool_, flex_2d),
+            non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+            non_neg_int_compatible_with_rust("exit_wait", exit_wait),
         ),
     )
     if eng == "rust":
@@ -737,7 +794,12 @@ def rand_by_prob_apply(
         seed=seed_for_rust(
             seed,
             engine,
-            flex_array_compatible_with_rust("prob", prob, input_shape, np.float64, flex_2d),
+            combine_rust_support(
+                non_neg_int_compatible_with_rust("shape[0]", input_shape[0]),
+                non_neg_int_compatible_with_rust("shape[1]", input_shape[1]),
+                flex_array_compatible_with_rust("prob", prob, input_shape, np.float64, flex_2d),
+                non_neg_int_compatible_with_rust("seed", seed),
+            ),
         ),
         engine=engine,
     )
@@ -768,6 +830,8 @@ def rand_ex_by_prob_apply(
             combine_rust_support(
                 array_compatible_with_rust(entries, dtype=np.bool_),
                 flex_array_compatible_with_rust("prob", prob, entries.shape, np.float64, flex_2d),
+                non_neg_int_compatible_with_rust("wait", wait),
+                non_neg_int_compatible_with_rust("seed", seed),
             ),
         ),
         engine=engine,
@@ -801,8 +865,13 @@ def rand_enex_by_prob_apply(
             seed,
             engine,
             combine_rust_support(
+                non_neg_int_compatible_with_rust("shape[0]", input_shape[0]),
+                non_neg_int_compatible_with_rust("shape[1]", input_shape[1]),
                 flex_array_compatible_with_rust("entry_prob", entry_prob, input_shape, np.float64, flex_2d),
                 flex_array_compatible_with_rust("exit_prob", exit_prob, input_shape, np.float64, flex_2d),
+                non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+                non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+                non_neg_int_compatible_with_rust("seed", seed),
             ),
         ),
         engine=engine,
@@ -833,6 +902,9 @@ def rand_chain_by_prob_apply(
             supports_rust=combine_rust_support(
                 array_compatible_with_rust(entries.astype(np.float64), dtype=np.float64),
                 flex_array_compatible_with_rust("prob", prob, entries.shape, np.float64, flex_2d),
+                non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+                non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+                non_neg_int_compatible_with_rust("seed", seed),
             ),
         )
         == "numba"
@@ -868,6 +940,9 @@ def rand_chain_by_prob_apply(
             combine_rust_support(
                 array_compatible_with_rust(entry_prob, dtype=np.float64),
                 flex_array_compatible_with_rust("prob", prob, entries.shape, np.float64, flex_2d),
+                non_neg_int_compatible_with_rust("entry_wait", entry_wait),
+                non_neg_int_compatible_with_rust("exit_wait", exit_wait),
+                non_neg_int_compatible_with_rust("seed", seed),
             ),
         ),
         engine=engine,
