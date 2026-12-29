@@ -514,6 +514,33 @@ class TestData:
         assert updated.wrapper.ndim == 1
 
     @pytest.mark.parametrize(
+        "symbols, update_name",
+        [(["A"], "Open"), (["A", "B"], "Open"), (["A"], ("Close", "USD"))],
+    )
+    @pytest.mark.parametrize("missing", ["nan", "drop", "raise"])
+    def test_update_mismatched_series_name(self, symbols, update_name, missing):
+        index = pd.date_range("2020-01-01", periods=3, tz="UTC")
+
+        class UpdatingData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.Series([18.0, 30.0], index=index[1:], name=update_name)
+
+        data = UpdatingData.from_data(
+            {s: pd.Series([10.0, 20.0], index=index[:2], name="Close") for s in symbols},
+            missing_columns=missing,
+        )
+        if missing != "nan":
+            with pytest.raises(KeyError, match="Close"):
+                data.update()
+            return
+
+        updated = data.update()
+        for symbol in symbols:
+            pd.testing.assert_series_equal(
+                updated.data[symbol], pd.Series([10.0, np.nan, np.nan], index=index, name="Close")
+            )
+
+    @pytest.mark.parametrize(
         "new_b, expected_b",
         [
             # B has nothing new

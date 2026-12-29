@@ -661,8 +661,12 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
         # Concatenate old and new data
         for k, v in new_data.items():
             if isinstance(self.data[k], pd.Series):
+                column = self.data[k].name
+                if isinstance(v, pd.Series) and column is not None and v.name is not None:
+                    # Check the feature even when all updates share a name. A tuple is one label.
+                    v = v.to_frame()
+                    v.columns = v.columns.to_flat_index()
                 if isinstance(v, pd.DataFrame):
-                    column = self.data[k].name
                     # An unnamed Series becomes column 0, not an explicit None label or MultiIndex prefix.
                     if (
                         column is None
