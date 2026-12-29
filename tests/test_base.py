@@ -843,6 +843,70 @@ class TestArrayWrapper:
             pd.DataFrame(np.array([[0, 1, 2], [3, 4, 5]]), index=["x", "y"], columns=["m", "n", "l"]),
         )
 
+    def test_wrap_fillna_no_mutation_and_readonly(self):
+        # wrap: does not mutate caller array in-place and preserves dtype
+        src_1d = np.array([1.0, np.nan, 3.0], dtype=np.float32)
+        out_1d = sr2_wrapper.wrap(src_1d, fillna=0.0)
+        assert np.isnan(src_1d[1])
+        pd.testing.assert_series_equal(
+            out_1d,
+            pd.Series(np.array([1.0, 0.0, 3.0], dtype=np.float32), index=sr2.index, name=sr2.name),
+        )
+
+        # wrap: handles read-only broadcast arrays with and without NaNs
+        ro_2d_nan = np.broadcast_to(np.array([1.0, np.nan, 3.0])[:, None], (3, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap(ro_2d_nan, fillna=0.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [0.0, 0.0, 0.0], [3.0, 3.0, 3.0]], index=df4.index, columns=df4.columns),
+        )
+        ro_2d_clean = np.broadcast_to(np.array([1.0, 2.0, 3.0])[:, None], (3, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap(ro_2d_clean, fillna=0.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [2.0, 2.0, 2.0], [3.0, 3.0, 3.0]], index=df4.index, columns=df4.columns),
+        )
+
+        # wrap_reduced: 1d writable array is not mutated and preserves dtype
+        red_1d = np.array([1.0, np.nan, 3.0], dtype=np.float32)
+        out_red_1d = df4_wrapper.wrap_reduced(red_1d, fillna=0.0)
+        assert np.isnan(red_1d[1])
+        pd.testing.assert_series_equal(
+            out_red_1d,
+            pd.Series(np.array([1.0, 0.0, 3.0], dtype=np.float32), index=df4.columns),
+        )
+
+        # wrap_reduced: read-only 1d and 2d broadcast arrays (with and without NaNs)
+        ro_red_1d_nan = np.broadcast_to(np.array([np.nan]), (3,))
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_red_1d_nan, fillna=0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df4.columns),
+        )
+        ro_red_1d_clean = np.broadcast_to(np.array([2.0]), (3,))
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_red_1d_clean, fillna=0.0),
+            pd.Series([2.0, 2.0, 2.0], index=df4.columns),
+        )
+        ro_red_2d_nan = np.broadcast_to(np.array([1.0, np.nan])[:, None], (2, 3))
+        pd.testing.assert_frame_equal(
+            df4_wrapper.wrap_reduced(ro_red_2d_nan, name_or_index=["r1", "r2"], fillna=-1.0),
+            pd.DataFrame([[1.0, 1.0, 1.0], [-1.0, -1.0, -1.0]], index=["r1", "r2"], columns=df4.columns),
+        )
+
+        # wrap_reduced: 0d writable and read-only arrays
+        src_0d = np.array(np.nan)
+        assert sr2_wrapper.wrap_reduced(src_0d, fillna=0.0) == 0.0
+        assert np.isnan(src_0d)
+        ro_0d = np.array(np.nan)
+        ro_0d.setflags(write=False)
+        assert sr2_wrapper.wrap_reduced(ro_0d, fillna=0.0) == 0.0
+
+        # wrap_reduced: to_index=True default fillna=-1 on read-only array
+        ro_idx = np.array([0.0, np.nan, 2.0])
+        ro_idx.setflags(write=False)
+        pd.testing.assert_series_equal(
+            df4_wrapper.wrap_reduced(ro_idx, to_index=True),
+            pd.Series(["x6", np.nan, "z6"], index=df4.columns),
+        )
+
     def test_grouped_wrapping(self):
         pd.testing.assert_frame_equal(
             df4_grouped_wrapper_co.wrap(np.array([[1, 2], [3, 4], [5, 6]])),
@@ -932,6 +996,50 @@ class TestArrayWrapper:
         pd.testing.assert_index_equal(df4_grouped_wrapper.dummy().index, df4_grouped_wrapper.index)
         pd.testing.assert_index_equal(df4_grouped_wrapper.dummy().columns, df4_grouped_wrapper.get_columns())
 
+    def test_fill_reduced(self):
+        assert sr2_wrapper.fill_reduced(0.0) == 0.0
+        assert array_wrapper.ArrayWrapper.from_obj(sr1).fill_reduced(0.0) == 0.0
+        pd.testing.assert_series_equal(
+            df2_wrapper.fill_reduced(0.0),
+            pd.Series([0.0], index=df2_wrapper.columns),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns),
+        )
+        df3_wrapper = array_wrapper.ArrayWrapper.from_obj(df3)
+        pd.testing.assert_series_equal(
+            df3_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0, 0.0], index=df3_wrapper.columns),
+        )
+        assert sr2_grouped_wrapper.fill_reduced(0.0) == 0.0
+        pd.testing.assert_series_equal(
+            df4_grouped_wrapper.fill_reduced(0.0),
+            pd.Series([0.0, 0.0], index=df4_grouped_wrapper.get_columns()),
+        )
+        pd.testing.assert_series_equal(
+            df4_grouped_wrapper.fill_reduced(0.0, group_by=False),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns),
+        )
+        assert df4_wrapper.fill_reduced(0.0, group_by=True) == 0.0
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(0, name_or_index="test", dtype=np.float64),
+            pd.Series([0.0, 0.0, 0.0], index=df4_wrapper.columns, name="test", dtype=np.float64),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(np.nan, fillna=-1.0),
+            pd.Series([-1.0, -1.0, -1.0], index=df4_wrapper.columns),
+        )
+        assert sr2_wrapper.fill_reduced(1, to_index=True) == "y2"
+        pd.testing.assert_series_equal(
+            df4_wrapper.fill_reduced(1, to_index=True),
+            pd.Series(["y6", "y6", "y6"], index=df4_wrapper.columns),
+        )
+        pd.testing.assert_series_equal(
+            df4_wrapper.replace(freq="D").fill_reduced(2, to_timedelta=True),
+            pd.Series([pd.Timedelta(days=2)] * 3, index=df4_wrapper.columns),
+        )
+
 
 sr2_wrapping = array_wrapper.Wrapping(sr2_wrapper)
 df4_wrapping = array_wrapper.Wrapping(df4_wrapper)
@@ -977,6 +1085,63 @@ class TestWrapping:
             df4_wrapping.select_one()
         with pytest.raises(Exception):
             df4_grouped_wrapping.select_one()
+
+    def test_select_one_from_obj(self):
+        pd.testing.assert_series_equal(array_wrapper.Wrapping.select_one_from_obj(sr2, sr2_wrapper), sr2)
+        with pytest.raises(TypeError, match="already contains one column"):
+            array_wrapper.Wrapping.select_one_from_obj(sr2, sr2_wrapper, column=0)
+
+        with pytest.raises(TypeError, match="Only one column is allowed"):
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper)
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper, column="a6"), df4["a6"]
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4, df4_wrapper, column=0), df4.iloc[:, 0]
+        )
+
+        df4_grouped_obj = df4_grouped_wrapper.wrap(np.array([[1, 2], [3, 4], [5, 6]]))
+        with pytest.raises(TypeError, match="Only one group is allowed"):
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper)
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper, column="g1"),
+            df4_grouped_obj["g1"],
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(df4_grouped_obj, df4_grouped_wrapper, column=0),
+            df4_grouped_obj.iloc[:, 0],
+        )
+
+        # 2D wrapper grouped into 1 group (ndim=2, grouped_ndim=1)
+        single_group_wrapper = df4_wrapper.regroup(True)
+        single_group_obj = single_group_wrapper.wrap(np.array([10, 20, 30]))
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper), single_group_obj
+        )
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper, column=0)
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(single_group_obj, single_group_wrapper, column="group")
+
+        # 1D wrapper grouped into 1 group (ndim=1, grouped_ndim=1)
+        sr2_grouped_obj = sr2_grouped_wrapper.wrap(np.array([1, 2, 3]))
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_obj, sr2_grouped_wrapper), sr2_grouped_obj
+        )
+        with pytest.raises(TypeError, match="already contains one group"):
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_obj, sr2_grouped_wrapper, column=0)
+
+        # 1D wrapper with 2D grouped_ndim (ndim=1, grouped_ndim=2)
+        sr2_grouped_2d_wrapper = array_wrapper.ArrayWrapper.from_obj(sr2, group_by=True, grouped_ndim=2)
+        sr2_grouped_2d_obj = pd.DataFrame([[1], [2], [3]], index=sr2.index, columns=["group"])
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_2d_obj, sr2_grouped_2d_wrapper, column="group"),
+            sr2_grouped_2d_obj["group"],
+        )
+        pd.testing.assert_series_equal(
+            array_wrapper.Wrapping.select_one_from_obj(sr2_grouped_2d_obj, sr2_grouped_2d_wrapper, column=0),
+            sr2_grouped_2d_obj.iloc[:, 0],
+        )
 
 
 # ############# index_fns.py ############# #
@@ -1148,14 +1313,57 @@ class TestIndexFns:
             index_fns.drop_levels(multi_i, "i8"), pd.Index(["x7", "y7", "z7"], dtype="object", name="i7")
         )
         pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, "i9", strict=False), multi_i)
-        with pytest.raises(Exception):
+        with pytest.raises(KeyError):
             _ = index_fns.drop_levels(multi_i, "i9")
         pd.testing.assert_index_equal(
             index_fns.drop_levels(multi_i, ["i7", "i8"], strict=False),  # won't do anything
             pd.MultiIndex.from_tuples([("x7", "x8"), ("y7", "y8"), ("z7", "z8")], names=["i7", "i8"]),
         )
-        with pytest.raises(Exception):
+        with pytest.raises(ValueError):
             _ = index_fns.drop_levels(multi_i, ["i7", "i8"])
+
+        # Negative level indices
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, -2, strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, -2, strict=True),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, -3, strict=False), multi_i)
+        with pytest.raises(IndexError):
+            _ = index_fns.drop_levels(multi_i, -3, strict=True)
+        multi_i3 = pd.MultiIndex.from_tuples([(1, 2, 3), (4, 5, 6)], names=["a", "b", "c"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i3, -2, strict=False),
+            pd.MultiIndex.from_tuples([(1, 3), (4, 6)], names=["a", "c"]),
+        )
+
+        # Aliased integer position and level name referring to the same level
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, [0, "i7"], strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(multi_i, [-2, "i7"], strict=False),
+            pd.Index(["x8", "y8", "z8"], dtype="object", name="i8"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(multi_i, [-1, "i7"], strict=False), multi_i)
+        with pytest.raises(ValueError):
+            _ = index_fns.drop_levels(multi_i, [0, "i7"], strict=True)
+
+        # Duplicate level names
+        dup_i3 = pd.MultiIndex.from_tuples([(1, 2, 3), (4, 5, 6)], names=["a", "a", "b"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_levels(dup_i3, "a", strict=False),
+            pd.Index([3, 6], name="b"),
+        )
+        pd.testing.assert_index_equal(index_fns.drop_levels(dup_i3, ["a", "b"], strict=False), dup_i3)
+        with pytest.raises(ValueError):
+            _ = index_fns.drop_levels(dup_i3, "a", strict=True)
+        dup_i2 = pd.MultiIndex.from_tuples([(1, 2), (3, 4)], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_levels(dup_i2, "a", strict=False), dup_i2)
 
     def test_rename_levels(self):
         i = pd.Index([1, 2, 3], name="i")
@@ -1231,6 +1439,60 @@ class TestIndexFns:
             ),
             pd.MultiIndex.from_tuples([(0, 1, 2), ("a", "b", "c")], names=["x", "y", "z"]),
         )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_tuples([(0, 1, 2, 1), ("a", "b", "c", "b")], names=["x", "y", "z", "y"]),
+                keep="FIRST",
+            ),
+            pd.MultiIndex.from_tuples([(0, 1, 2), ("a", "b", "c")], names=["x", "y", "z"]),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_tuples([(0, 1, 2, 1), ("a", "b", "c", "b")], names=["x", "y", "z", "y"]),
+                keep="Last",
+            ),
+            pd.MultiIndex.from_tuples([(0, 2, 1), ("a", "c", "b")], names=["x", "z", "y"]),
+        )
+        with pytest.raises(AssertionError):
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([[1, 2], [1, 2]], names=["a", "a"]), keep="invalid"
+            )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([[1.0, np.nan], [1.0, np.nan]], names=["a", "a"])
+            ),
+            pd.Index([1.0, np.nan], dtype="float64", name="a"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays(
+                    [pd.DatetimeIndex(["2020-01-01", pd.NaT]), pd.DatetimeIndex(["2020-01-01", pd.NaT])],
+                    names=["dt", "dt"],
+                )
+            ),
+            pd.DatetimeIndex(["2020-01-01", pd.NaT], name="dt"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(
+                pd.MultiIndex.from_arrays([["x", None], ["x", None]], names=[None, None])
+            ),
+            pd.Index(["x", None]),
+        )
+        mi_diff_names = pd.MultiIndex.from_arrays([[1.0, np.nan], [1.0, np.nan]], names=["a", "b"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_diff_names), mi_diff_names)
+        mi_diff_nan_pos = pd.MultiIndex.from_arrays([[1.0, np.nan], [np.nan, 1.0]], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_diff_nan_pos), mi_diff_nan_pos)
+        mi_int_float = pd.MultiIndex.from_arrays([[1, 2], [1.0, 2.0]], names=["a", "a"])
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(mi_int_float, keep="FIRST"),
+            pd.Index([1, 2], dtype="int64", name="a"),
+        )
+        pd.testing.assert_index_equal(
+            index_fns.drop_duplicate_levels(mi_int_float, keep="LAST"),
+            pd.Index([1.0, 2.0], dtype="float64", name="a"),
+        )
+        mi_int_float_nan = pd.MultiIndex.from_arrays([[1, 2], [1.0, np.nan]], names=["a", "a"])
+        pd.testing.assert_index_equal(index_fns.drop_duplicate_levels(mi_int_float_nan), mi_int_float_nan)
 
     @pytest.mark.parametrize(
         "source,target,expected",
@@ -1486,6 +1748,22 @@ class TestReshapeFns:
         pd.testing.assert_frame_equal(reshape_fns.to_2d(sr2), sr2.to_frame())
         pd.testing.assert_frame_equal(reshape_fns.to_2d(df2), df2)
         np.testing.assert_array_equal(reshape_fns.to_2d(df2, raw=True), df2.values)
+
+    def test_to_dict(self):
+        assert reshape_fns.to_dict(a2) == {0: 1, 1: 2, 2: 3}
+        assert reshape_fns.to_dict(sr2) == {"x2": 1, "y2": 2, "z2": 3}
+        assert sr2.vbt.to_dict() == {"x2": 1, "y2": 2, "z2": 3}
+        assert reshape_fns.to_dict(sr2, orient="index_series") == {"x2": 1, "y2": 2, "z2": 3}
+        assert reshape_fns.to_dict(pd.Series([], dtype=float)) == {}
+        assert reshape_fns.to_dict(a5) == pd.DataFrame(a5).to_dict(orient="dict")
+        assert reshape_fns.to_dict(df4) == df4.to_dict(orient="dict")
+        assert df4.vbt.to_dict() == df4.to_dict(orient="dict")
+        assert reshape_fns.to_dict(df4, orient="list") == df4.to_dict(orient="list")
+        assert df4.vbt.to_dict(orient="index") == df4.to_dict(orient="index")
+        index_series_dict = reshape_fns.to_dict(df4, orient="index_series")
+        assert list(index_series_dict.keys()) == list(df4.index)
+        for k, v in index_series_dict.items():
+            pd.testing.assert_series_equal(v, df4.loc[k])
 
     def test_repeat_axis0(self):
         target = np.array([1, 1, 1, 2, 2, 2, 3, 3, 3])
@@ -2277,6 +2555,138 @@ class TestReshapeFns:
             ),
         )
 
+    def test_unstack_to_array_nan_levels(self):
+        # Distinct NaN values in numeric, string/object, and datetime levels map to a single trailing slot.
+        idx_float_nan = pd.MultiIndex.from_arrays([[2.0, float("nan"), 1.0, float("nan")], ["b", "a", "a", "b"]])
+        sr_float_nan = pd.Series([10, 20, 30, 40], index=idx_float_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_float_nan),
+            np.asarray(
+                [
+                    [30.0, np.nan],
+                    [np.nan, 10.0],
+                    [20.0, 40.0],
+                ]
+            ),
+        )
+
+        idx_str_nan = pd.MultiIndex.from_arrays([["b", np.nan, "a", np.nan], [1, 1, 2, 2]])
+        sr_str_nan = pd.Series([1, 2, 3, 4], index=idx_str_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_str_nan),
+            np.asarray(
+                [
+                    [np.nan, 3.0],
+                    [1.0, np.nan],
+                    [2.0, 4.0],
+                ]
+            ),
+        )
+
+        idx_obj_float_nan = pd.MultiIndex.from_arrays(
+            [pd.Index([2.0, float("nan"), 1.0, float("nan")], dtype=object), ["a", "a", "b", "b"]]
+        )
+        sr_obj_float_nan = pd.Series([1, 2, 3, 4], index=idx_obj_float_nan)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_obj_float_nan),
+            np.asarray(
+                [
+                    [np.nan, 3.0],
+                    [1.0, np.nan],
+                    [2.0, 4.0],
+                ]
+            ),
+        )
+
+        idx_dt_nat = pd.MultiIndex.from_arrays(
+            [pd.DatetimeIndex(["2026-01-02", "NaT", "2026-01-01"]), ["a", "b", "a"]]
+        )
+        sr_dt_nat = pd.Series([1, 2, 3], index=idx_dt_nat)
+        np.testing.assert_array_equal(
+            reshape_fns.unstack_to_array(sr_dt_nat),
+            np.asarray(
+                [
+                    [3.0, np.nan],
+                    [1.0, np.nan],
+                    [np.nan, 2.0],
+                ]
+            ),
+        )
+
+        idx_all_nan = pd.MultiIndex.from_arrays([[np.nan, np.nan], ["b", "a"]])
+        sr_all_nan = pd.Series([1, 2], index=idx_all_nan)
+        np.testing.assert_array_equal(reshape_fns.unstack_to_array(sr_all_nan), np.asarray([[2.0, 1.0]]))
+
+    def test_unstack_to_array_dtypes(self):
+        idx = pd.MultiIndex.from_arrays([[1, 1, 2], ["a", "b", "a"]])
+
+        # Default string dtype and explicit object dtype.
+        for sr_str in (
+            pd.Series(["x", "y", "z"], index=idx),
+            pd.Series(["x", "y", "z"], index=idx, dtype=object),
+        ):
+            res = reshape_fns.unstack_to_array(sr_str)
+            assert res.dtype == object
+            assert res.shape == (2, 2)
+            assert res[0, 0] == "x"
+            assert res[0, 1] == "y"
+            assert res[1, 0] == "z"
+            assert pd.isna(res[1, 1])
+
+        # Combined: object values with NaN in a MultiIndex level.
+        idx_nan = pd.MultiIndex.from_arrays([[1.0, np.nan, 2.0], ["a", "b", "a"]])
+        sr_combo = pd.Series(["first", ("nested", 2), "third"], index=idx_nan, dtype=object)
+        res_combo = reshape_fns.unstack_to_array(sr_combo)
+        assert res_combo.dtype == object
+        assert res_combo.shape == (3, 2)
+        assert res_combo[0, 0] == "first"
+        assert pd.isna(res_combo[0, 1])
+        assert res_combo[1, 0] == "third"
+        assert pd.isna(res_combo[1, 1])
+        assert pd.isna(res_combo[2, 0])
+        assert res_combo[2, 1] == ("nested", 2)
+
+        # Numeric and bool inputs remain float64.
+        for sr_num, expected in (
+            (pd.Series([1, 2, 3], index=idx, dtype="int32"), np.array([[1.0, 2.0], [3.0, np.nan]])),
+            (pd.Series([1.5, 2.5, 3.5], index=idx, dtype="float32"), np.array([[1.5, 2.5], [3.5, np.nan]])),
+            (pd.Series([True, False, True], index=idx, dtype="bool"), np.array([[1.0, 0.0], [1.0, np.nan]])),
+        ):
+            res_num = reshape_fns.unstack_to_array(sr_num)
+            assert res_num.dtype == np.float64
+            np.testing.assert_array_equal(res_num, expected)
+
+        # Complex inputs preserve imaginary part.
+        sr_complex = pd.Series([1 + 2j, 3 + 4j, 5 + 6j], index=idx, dtype="complex128")
+        res_complex = reshape_fns.unstack_to_array(sr_complex)
+        assert res_complex.dtype == np.complex128
+        np.testing.assert_array_equal(res_complex, np.array([[1 + 2j, 3 + 4j], [5 + 6j, np.nan + 0j]]))
+
+        # Datetime and timedelta inputs preserve native dtypes with NaT fill.
+        dt_vals = pd.date_range("2020-01-01", periods=3)
+        sr_dt = pd.Series(dt_vals, index=idx)
+        res_dt = reshape_fns.unstack_to_array(sr_dt)
+        assert res_dt.dtype == sr_dt.to_numpy().dtype
+        np.testing.assert_array_equal(
+            res_dt,
+            np.array([[dt_vals[0], dt_vals[1]], [dt_vals[2], "NaT"]], dtype=sr_dt.to_numpy().dtype),
+        )
+
+        td_vals = pd.to_timedelta(["1D", "2D", "3D"])
+        sr_td = pd.Series(td_vals, index=idx)
+        res_td = reshape_fns.unstack_to_array(sr_td)
+        assert res_td.dtype == sr_td.to_numpy().dtype
+        np.testing.assert_array_equal(
+            res_td,
+            np.array([[td_vals[0], td_vals[1]], [td_vals[2], "NaT"]], dtype=sr_td.to_numpy().dtype),
+        )
+
+        # Empty MultiIndex Series.
+        empty_idx = pd.MultiIndex.from_arrays([pd.Index([], dtype=float), pd.Index([], dtype=str)])
+        res_empty = reshape_fns.unstack_to_array(pd.Series([], index=empty_idx, dtype=float))
+        assert res_empty.shape == (0, 0)
+        assert res_empty.dtype == np.float64
+
     def test_make_symmetric(self):
         pd.testing.assert_frame_equal(
             reshape_fns.make_symmetric(sr2),
@@ -2535,6 +2945,49 @@ class TestReshapeFns:
                 index=pd.Index([1, 2, 3, 4], dtype="int64"),
                 columns=pd.Index([1, 2, 3, 4], dtype="int64"),
             ),
+        )
+
+    def test_unstack_to_df_single_row(self):
+        # Single-row DataFrame with single-level row index and unsorted MultiIndex columns
+        cols = pd.MultiIndex.from_product([["row2", "row1"], ["b", "a"]], names=["row", "column"])
+        df_single_row = pd.DataFrame([[10.0, 20.0, 30.0, 40.0]], index=pd.Index(["t0"], name="time"), columns=cols)
+        expected = pd.DataFrame(
+            [[10.0, 20.0], [30.0, 40.0]],
+            index=pd.Index(["row2", "row1"], name="row"),
+            columns=pd.Index(["b", "a"], name="column"),
+        )
+        pd.testing.assert_frame_equal(reshape_fns.unstack_to_df(df_single_row), expected)
+        pd.testing.assert_frame_equal(df_single_row.vbt.unstack_to_df(), expected)
+
+        # Single-row DataFrame with MultiIndex row index must still unstack its MultiIndex columns
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df5.iloc[[0]]),
+            reshape_fns.unstack_to_df(df5.iloc[0]),
+        )
+
+        # 1x1 DataFrame with MultiIndex on both axes uses columns (matching get_multiindex_series)
+        df_1x1 = pd.DataFrame(
+            [[42.0]],
+            index=pd.MultiIndex.from_tuples([("r1", "r2")], names=["i1", "i2"]),
+            columns=pd.MultiIndex.from_tuples([("c1", "c2")], names=["l1", "l2"]),
+        )
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df_1x1),
+            pd.DataFrame(
+                [[42.0]],
+                index=pd.Index(["c1"], name="l1"),
+                columns=pd.Index(["c2"], name="l2"),
+            ),
+        )
+
+        # Single-row DataFrame with 3-level MultiIndex columns and explicit levels
+        cols_3 = pd.MultiIndex.from_arrays(
+            [[1, 1, 2, 2], [3, 4, 3, 4], ["a", "b", "c", "d"]], names=["x", "y", "z"]
+        )
+        df_3 = pd.DataFrame([[1.0, 2.0, 3.0, 4.0]], index=["row0"], columns=cols_3)
+        pd.testing.assert_frame_equal(
+            reshape_fns.unstack_to_df(df_3, index_levels=(0, 1), column_levels=2),
+            reshape_fns.unstack_to_df(df_3.iloc[0], index_levels=(0, 1), column_levels=2),
         )
 
     @pytest.mark.parametrize(
@@ -2820,6 +3273,56 @@ class TestCombineFns:
             target2,
         )
 
+    @pytest.mark.parametrize("n", [0, -1])
+    def test_apply_and_concat_one_nb_non_positive_n(self, n):
+        @njit
+        def apply_func_nb(i, x, a):
+            return x + a[i]
+
+        @njit
+        def counting_func_nb(i, x, calls):
+            calls[0] += 1
+            return x + i
+
+        x = np.array([1.0, 2.0])
+        empty_a = np.empty(0, dtype=np.float64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_one_nb(n, apply_func_nb, x, empty_a)
+
+        calls = np.zeros(1, dtype=np.int64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_one_nb(n, counting_func_nb, x, calls)
+        assert calls[0] == 0
+
+    @pytest.mark.parametrize("n", [0, -1])
+    def test_apply_and_concat_multiple_nb_non_positive_n(self, n):
+        @njit
+        def apply_func_nb(i, x, a):
+            return (x, x + a[i])
+
+        @njit
+        def counting_func_nb(i, x, calls):
+            calls[0] += 1
+            return (x, x + i)
+
+        x = np.array([1.0, 2.0])
+        empty_a = np.empty(0, dtype=np.float64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_multiple_nb(n, apply_func_nb, x, empty_a)
+
+        calls = np.zeros(1, dtype=np.int64)
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.apply_and_concat_multiple_nb(n, counting_func_nb, x, calls)
+        assert calls[0] == 0
+
+    def test_combine_and_concat_nb_empty_others(self):
+        @njit
+        def combine_func_nb(a, b):
+            return a + b
+
+        with pytest.raises(ValueError, match="n must be greater than 0"):
+            combine_fns.combine_and_concat_nb(np.array([1.0, 2.0]), np.empty((0, 2)), combine_func_nb)
+
     def test_combine_multiple(self):
         def combine_func(x, y, a):
             return x + y + a
@@ -2852,6 +3355,50 @@ class TestCombineFns:
 class TestAccessors:
     def test_indexing(self):
         pd.testing.assert_series_equal(df4.vbt["a6"].obj, df4["a6"].vbt.obj)
+        assert df4.vbt["a6"].is_series()
+        pd.testing.assert_series_equal(df4.vbt.iloc[:, 0].obj, df4.iloc[:, 0])
+        assert df4.vbt.iloc[:, 0].is_series()
+
+        # Single-row selection collapses 2D frame to 1D series accessor
+        for selected, expected in [
+            (df4.vbt.iloc[0], df4.iloc[0]),
+            (df4.vbt.iloc[0, :2], df4.iloc[0, :2]),
+            (df4.vbt.iloc[0, [2, 0]], df4.iloc[0, [2, 0]]),
+            (df4.vbt.loc["y6"], df4.loc["y6"]),
+            (df4.vbt.xs("z6"), df4.xs("z6")),
+            (df3.vbt.iloc[0], df3.iloc[0]),
+            (df5.vbt.iloc[0], df5.iloc[0]),
+            (df5.vbt.loc[("y7", "y8")], df5.loc[("y7", "y8")]),
+        ]:
+            assert selected.is_series()
+            pd.testing.assert_series_equal(selected.obj, expected)
+
+        df_int = pd.DataFrame({"a": [1, 2], "b": [3, 4]})
+        assert df_int.vbt.iloc[0].is_series()
+        pd.testing.assert_series_equal(df_int.vbt.iloc[0].obj, pd.Series([1, 3], index=["a", "b"]))
+        pd.testing.assert_series_equal(df_int.vbt.iloc[1].obj, df_int.iloc[1])
+
+        # 2D selections and Series slicing
+        assert df4.vbt.iloc[[0]].is_frame()
+        pd.testing.assert_frame_equal(df4.vbt.iloc[[0]].obj, df4.iloc[[0]])
+        assert df4.vbt.iloc[[2, 0], [1, 0]].is_frame()
+        pd.testing.assert_frame_equal(df4.vbt.iloc[[2, 0], [1, 0]].obj, df4.iloc[[2, 0], [1, 0]])
+        assert sr2.vbt.iloc[:2].is_series()
+        pd.testing.assert_series_equal(sr2.vbt.iloc[:2].obj, sr2.iloc[:2])
+
+        # Child accessors inheriting BaseAccessor.indexing_func
+        sig_df = pd.DataFrame({"a": [True, False], "b": [False, True]}, index=["r0", "r1"])
+        sig_row = sig_df.vbt.signals.iloc[0]
+        assert sig_row.is_series()
+        pd.testing.assert_series_equal(sig_row.obj, sig_df.iloc[0])
+
+        ohlcv_df = pd.DataFrame(
+            {"Open": [1.0, 2.0], "High": [1.5, 2.5], "Low": [0.5, 1.5], "Close": [1.2, 2.2]},
+            index=["t0", "t1"],
+        )
+        ohlcv_row = ohlcv_df.vbt.ohlcv.iloc[0]
+        assert ohlcv_row.is_series()
+        pd.testing.assert_series_equal(ohlcv_row.obj, ohlcv_df.iloc[0])
 
     def test_freq(self):
         ts = pd.Series(
@@ -3179,6 +3726,21 @@ class TestAccessors:
         )
         pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2, 10, df4, keys=["a", "b", "c"]), target)
         pd.testing.assert_frame_equal(sr2.vbt.concat(10, df4, keys=["a", "b", "c"]), target)
+        # Single object
+        pd.testing.assert_frame_equal(df4.vbt.concat(), df4)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(df4), df4)
+        df4_keyed = pd.concat([df4], axis=1, keys=["k"])
+        pd.testing.assert_frame_equal(df4.vbt.concat(keys=["k"]), df4_keyed)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(df4, keys=["k"]), df4_keyed)
+        pd.testing.assert_frame_equal(sr2.vbt.concat(), sr2.to_frame())
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2), sr2.to_frame())
+        pd.testing.assert_frame_equal(
+            pd.Series([1, 2, 3]).vbt.concat(),
+            pd.DataFrame({0: pd.Series([1, 2, 3])}),
+        )
+        sr2_keyed = pd.concat([sr2.to_frame()], axis=1, keys=["k"])
+        pd.testing.assert_frame_equal(sr2.vbt.concat(keys=["k"]), sr2_keyed)
+        pd.testing.assert_frame_equal(pd.DataFrame.vbt.concat(sr2, keys=["k"]), sr2_keyed)
 
     def test_apply_and_concat(self):
         def apply_func(i, x, y, c, d=1):

@@ -436,6 +436,9 @@ def generate_rand_enex_nb(
     if entry_wait == 0 and exit_wait == 0:
         raise ValueError("entry_wait and exit_wait cannot be both 0")
     ns = np.asarray(n)
+    for col in range(shape[1]):
+        if flex_select_auto_nb(ns, 0, col, True) < 0:
+            raise ValueError("n must be non-negative")
 
     if entry_wait == 1 and exit_wait == 1:
         # Basic case
@@ -447,7 +450,9 @@ def generate_rand_enex_nb(
     else:
         for col in range(shape[1]):
             _n = flex_select_auto_nb(ns, 0, col, True)
-            if _n == 1:
+            if _n == 0:
+                continue
+            elif _n == 1:
                 entry_idx = np.random.randint(0, shape[0] - exit_wait)
                 entries[entry_idx, col] = True
             else:

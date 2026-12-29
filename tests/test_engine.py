@@ -1282,6 +1282,39 @@ class TestSignalsRustParity:
         assert rust.shape == auto.shape
         np.testing.assert_array_equal(rust.sum(axis=0), n)
 
+    @pytest.mark.parametrize("entry_wait,exit_wait", [(1, 1), (2, 1), (1, 2), (0, 1), (1, 0), (2, 2)])
+    def test_generate_rand_enex_zero_and_negative_n(self, entry_wait, exit_wait):
+        zero_n = np.array([0], dtype=np.int64)
+        en_nb, ex_nb = signal_dispatch.generate_rand_enex(
+            (10, 1), zero_n, entry_wait, exit_wait, seed=42, engine="numba"
+        )
+        en_rs, ex_rs = signal_dispatch.generate_rand_enex(
+            (10, 1), zero_n, entry_wait, exit_wait, seed=42, engine="rust"
+        )
+        np.testing.assert_array_equal(en_nb, en_rs)
+        np.testing.assert_array_equal(ex_nb, ex_rs)
+        assert not en_nb.any()
+        assert not ex_nb.any()
+
+        mixed_n = np.array([0, 1, 2], dtype=np.int64)
+        en_nb, ex_nb = signal_dispatch.generate_rand_enex(
+            (10, 3), mixed_n, entry_wait, exit_wait, seed=42, engine="numba"
+        )
+        en_rs, ex_rs = signal_dispatch.generate_rand_enex(
+            (10, 3), mixed_n, entry_wait, exit_wait, seed=42, engine="rust"
+        )
+        np.testing.assert_array_equal(en_nb.sum(axis=0), mixed_n)
+        np.testing.assert_array_equal(ex_nb.sum(axis=0), mixed_n)
+        np.testing.assert_array_equal(en_rs.sum(axis=0), mixed_n)
+        np.testing.assert_array_equal(ex_rs.sum(axis=0), mixed_n)
+        assert not en_nb[:, 0].any() and not ex_nb[:, 0].any()
+        assert not en_rs[:, 0].any() and not ex_rs[:, 0].any()
+
+        neg_n = np.array([-1], dtype=np.int64)
+        for engine in ("numba", "rust"):
+            with pytest.raises(ValueError, match="non-negative"):
+                signal_dispatch.generate_rand_enex((10, 1), neg_n, entry_wait, exit_wait, seed=42, engine=engine)
+
     def test_random_dispatch_validates_shapes(self):
         shape = (8, 2)
         with pytest.raises(ValueError, match="shape \\(2,\\)"):

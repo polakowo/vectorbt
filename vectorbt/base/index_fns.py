@@ -159,17 +159,19 @@ def drop_levels(index: tp.Index, levels: tp.MaybeLevelSequence, strict: bool = T
     if strict:
         return index.droplevel(levels)
 
-    levels_to_drop = set()
-    if isinstance(levels, (int, str)):
+    positions = set()
+    if isinstance(levels, (int, np.integer, str)):
         levels = (levels,)
     for level in levels:
         if level in index.names:
-            levels_to_drop.add(level)
-        elif isinstance(level, int) and 0 <= level < index.nlevels or level == -1:
-            levels_to_drop.add(level)
-    if len(levels_to_drop) < index.nlevels:
+            positions.update(i for i, name in enumerate(index.names) if name == level)
+        elif isinstance(level, (int, np.integer)) and not isinstance(level, bool):
+            pos = int(level)
+            if -index.nlevels <= pos < index.nlevels:
+                positions.add(pos % index.nlevels)
+    if 0 < len(positions) < index.nlevels:
         # Drop only if there will be some indexes left
-        return index.droplevel(list(levels_to_drop))
+        return index.droplevel(sorted(positions))
     return index
 
 
@@ -230,7 +232,8 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
         keep = broadcasting_cfg["keep"]
     if not isinstance(index, pd.MultiIndex):
         return index
-    checks.assert_in(keep.lower(), ["first", "last"])
+    keep = keep.lower()
+    checks.assert_in(keep, ["first", "last"])
 
     levels = []
     levels_to_drop = []
@@ -239,11 +242,11 @@ def drop_duplicate_levels(index: tp.Index, keep: tp.Optional[str] = None) -> tp.
     else:
         r = range(index.nlevels - 1, -1, -1)  # loop backwards
     for i in r:
-        level = (index.levels[i].name, tuple(index.get_level_values(i).to_numpy().tolist()))
-        if level not in levels:
-            levels.append(level)
-        else:
+        level = index.get_level_values(i)
+        if any(level.name == prev_level.name and level.equals(prev_level) for prev_level in levels):
             levels_to_drop.append(i)
+        else:
+            levels.append(level)
     return index.droplevel(levels_to_drop)
 
 

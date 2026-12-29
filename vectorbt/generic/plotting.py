@@ -248,7 +248,7 @@ class Bar(Configured, TraceUpdater):
             bar.update(**_trace_kwargs)
             fig.add_trace(bar, **add_trace_kwargs)
 
-        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :])
+        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :] if len(trace_names) > 0 else ())
 
         if data is not None:
             self.update(data)
@@ -354,7 +354,7 @@ class Scatter(Configured, TraceUpdater):
             scatter.update(**_trace_kwargs)
             fig.add_trace(scatter, **add_trace_kwargs)
 
-        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :])
+        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :] if len(trace_names) > 0 else ())
 
         if data is not None:
             self.update(data)
@@ -465,7 +465,7 @@ class Histogram(Configured, TraceUpdater):
             hist.update(**_trace_kwargs)
             fig.add_trace(hist, **add_trace_kwargs)
 
-        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :])
+        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :] if len(trace_names) > 0 else ())
         self._horizontal = horizontal
         self._remove_nan = remove_nan
         self._from_quantile = from_quantile
@@ -503,12 +503,13 @@ class Histogram(Configured, TraceUpdater):
                 d = data[:, i]
                 if self.remove_nan:
                     d = d[~np.isnan(d)]
-                mask = np.full(d.shape, True)
-                if self.from_quantile is not None:
-                    mask &= d >= np.quantile(d, self.from_quantile)
-                if self.to_quantile is not None:
-                    mask &= d <= np.quantile(d, self.to_quantile)
-                d = d[mask]
+                if len(d) > 0:
+                    mask = np.full(d.shape, True)
+                    if self.from_quantile is not None:
+                        mask &= d >= np.quantile(d, self.from_quantile)
+                    if self.to_quantile is not None:
+                        mask &= d <= np.quantile(d, self.to_quantile)
+                    d = d[mask]
                 if self.horizontal:
                     trace.x = None
                     trace.y = d
@@ -591,7 +592,7 @@ class Box(Configured, TraceUpdater):
             box.update(**_trace_kwargs)
             fig.add_trace(box, **add_trace_kwargs)
 
-        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :])
+        TraceUpdater.__init__(self, fig, fig.data[-len(trace_names) :] if len(trace_names) > 0 else ())
         self._horizontal = horizontal
         self._remove_nan = remove_nan
         self._from_quantile = from_quantile
@@ -629,12 +630,13 @@ class Box(Configured, TraceUpdater):
                 d = data[:, i]
                 if self.remove_nan:
                     d = d[~np.isnan(d)]
-                mask = np.full(d.shape, True)
-                if self.from_quantile is not None:
-                    mask &= d >= np.quantile(d, self.from_quantile)
-                if self.to_quantile is not None:
-                    mask &= d <= np.quantile(d, self.to_quantile)
-                d = d[mask]
+                if len(d) > 0:
+                    mask = np.full(d.shape, True)
+                    if self.from_quantile is not None:
+                        mask &= d >= np.quantile(d, self.from_quantile)
+                    if self.to_quantile is not None:
+                        mask &= d <= np.quantile(d, self.to_quantile)
+                    d = d[mask]
                 if self.horizontal:
                     trace.x = d
                     trace.y = None
@@ -729,11 +731,12 @@ class Heatmap(Configured, TraceUpdater):
                 else:
                     x_len = len(x_labels)
                     y_len = len(y_labels)
-                width = math.ceil(renormalize(x_len / (x_len + y_len), (0, 1), (0.3 * max_width, max_width)))
-                width = min(width + 150, max_width)  # account for colorbar
-                height = math.ceil(renormalize(y_len / (x_len + y_len), (0, 1), (0.3 * max_width, max_width)))
-                height = min(height, max_width * 0.7)  # limit height
-                fig.update_layout(width=width, height=height)
+                if x_len + y_len > 0:
+                    width = math.ceil(renormalize(x_len / (x_len + y_len), (0, 1), (0.3 * max_width, max_width)))
+                    width = min(width + 150, max_width)  # account for colorbar
+                    height = math.ceil(renormalize(y_len / (x_len + y_len), (0, 1), (0.3 * max_width, max_width)))
+                    height = min(height, max_width * 0.7)  # limit height
+                    fig.update_layout(width=width, height=height)
 
         heatmap = go.Heatmap(hoverongaps=False, colorscale="Plasma", x=x_labels, y=y_labels)
         heatmap.update(**trace_kwargs)

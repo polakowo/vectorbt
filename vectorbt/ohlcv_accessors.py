@@ -144,8 +144,12 @@ class OHLCVDFAccessor(GenericDFAccessor):  # pragma: no cover
 
     def get_column(self, col_name: str) -> tp.Optional[tp.Series]:
         """Get column from `OHLCVDFAccessor.column_names`."""
-        df_column_names = self.obj.columns.str.lower().tolist()
-        col_name = self.column_names[col_name].lower()
+        col_name = self.column_names[col_name]
+        if col_name is None:
+            return None
+        if isinstance(col_name, str):
+            col_name = col_name.lower()
+        df_column_names = [c.lower() if isinstance(c, str) else c for c in self.obj.columns]
         if col_name not in df_column_names:
             return None
         return self.obj.iloc[:, df_column_names.index(col_name)]
@@ -345,22 +349,23 @@ class OHLCVDFAccessor(GenericDFAccessor):  # pragma: no cover
             plot_type = ohlcv_cfg["plot_type"]
         if isinstance(plot_type, str):
             if plot_type.lower() == "ohlc":
-                plot_type = "OHLC"
+                plot_name = "OHLC"
                 plot_obj = go.Ohlc
             elif plot_type.lower() == "candlestick":
-                plot_type = "Candlestick"
+                plot_name = "Candlestick"
                 plot_obj = go.Candlestick
             else:
                 raise ValueError("Plot type can be either 'OHLC' or 'Candlestick'")
         else:
             plot_obj = plot_type
+            plot_name = getattr(plot_type, "__name__", str(plot_type))
         ohlc = plot_obj(
             x=self.wrapper.index,
             open=self.open,
             high=self.high,
             low=self.low,
             close=self.close,
-            name=plot_type,
+            name=plot_name,
             increasing=dict(line=dict(color=plotting_cfg["color_schema"]["increasing"])),
             decreasing=dict(line=dict(color=plotting_cfg["color_schema"]["decreasing"])),
         )

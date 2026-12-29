@@ -9,6 +9,7 @@ import vectorbt as vbt
 from tests.utils import record_arrays_close
 from vectorbt.generic.enums import range_dt, drawdown_dt
 from vectorbt.portfolio.enums import order_dt, trade_dt, log_dt
+from vectorbt.records import dispatch as records_dispatch, nb as records_nb
 
 day_dt = np.timedelta64(86400000000000)
 
@@ -287,6 +288,50 @@ class TestMappedArray:
                 columns=pd.Index(["g1", "g2"], dtype="object"),
             ),
         )
+
+    def test_stack_expand_mapped_empty_cols(self, test_engine):
+        empty_vals = np.array([], dtype=np.float64)
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        out = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine=test_engine)
+        assert out.shape == (0, 0)
+        assert out.dtype == np.float64
+
+        zero_len_cm = (np.array([], dtype=np.int64), np.array([0, 0], dtype=np.int64))
+        out_zero_len = records_dispatch.stack_expand_mapped(empty_vals, zero_len_cm, np.nan, engine=test_engine)
+        assert out_zero_len.shape == (0, 2)
+        assert out_zero_len.dtype == np.float64
+
+        empty_wrapper = vbt.ArrayWrapper(index=["x", "y"], columns=[], ndim=2)
+        empty_ma = vbt.MappedArray(
+            empty_wrapper,
+            empty_vals,
+            np.array([], dtype=np.int64),
+            idx_arr=np.array([], dtype=np.int64),
+        )
+        df = empty_ma.to_pd(ignore_index=True, engine=test_engine)
+        pd.testing.assert_frame_equal(
+            df,
+            pd.DataFrame(np.empty((0, 0), dtype=np.float64), index=np.arange(0), columns=empty_wrapper.columns),
+        )
+
+    def test_stack_expand_mapped_empty_cols_dtype_promotion(self):
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        out_int = records_nb.stack_expand_mapped_nb(np.array([], dtype=np.int64), empty_cm, 0)
+        assert out_int.shape == (0, 0)
+        assert out_int.dtype == np.int64
+
+        out_float = records_nb.stack_expand_mapped_nb(np.array([], dtype=np.int64), empty_cm, np.nan)
+        assert out_float.shape == (0, 0)
+        assert out_float.dtype == np.float64
+
+    def test_stack_expand_mapped_empty_cols_rust_parity(self):
+        empty_vals = np.array([], dtype=np.float64)
+        empty_cm = (np.array([], dtype=np.int64), np.array([], dtype=np.int64))
+        res_nb = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine="numba")
+        res_rs = records_dispatch.stack_expand_mapped(empty_vals, empty_cm, np.nan, engine="rust")
+        assert res_nb.shape == res_rs.shape == (0, 0)
+        assert res_nb.dtype == res_rs.dtype == np.float64
+        np.testing.assert_array_equal(res_nb, res_rs)
 
     def test_apply(self):
         @njit
@@ -1180,6 +1225,104 @@ class TestRecords:
         assert stats_df.shape == (4, 4)
         pd.testing.assert_index_equal(stats_df.index, records.wrapper.columns)
         pd.testing.assert_index_equal(stats_df.columns, stats_index)
+
+
+# ############# decorators.py ############# #
+
+
+class TestDecorators:
+    def test_attach_fields_on_conflict_ignore_field(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64), ("other", np.float64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(on_conflict="ignore", attach_filters={0: "flag_off", 1: "flag_on"})))
+        @override_field_config(dict(dtype=dt))
+        class IgnoreFieldRecords(vbt.records.Records):
+            @property
+            def flag(self):
+                return "existing"
+
+        arr = np.array([(0, 0, 0, 1, 2.5), (1, 0, 1, 0, 3.5)], dtype=dt)
+        rec = IgnoreFieldRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        assert rec.flag == "existing"
+        np.testing.assert_array_equal(rec.other.values, np.array([2.5, 3.5]))
+        np.testing.assert_array_equal(rec.flag_on.values["id"], np.array([0]))
+        np.testing.assert_array_equal(rec.flag_off.values["id"], np.array([1]))
+
+    def test_attach_fields_on_conflict_ignore_filter(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(attach_filters={0: "flag_off", 1: "flag_on"})), on_conflict="ignore")
+        @override_field_config(dict(dtype=dt))
+        class IgnoreFilterRecords(vbt.records.Records):
+            def flag_on(self):
+                return "existing_filter"
+
+        arr = np.array([(0, 0, 0, 1), (1, 0, 1, 0)], dtype=dt)
+        rec = IgnoreFilterRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        assert rec.flag_on() == "existing_filter"
+        np.testing.assert_array_equal(rec.flag.values, np.array([1, 0]))
+        np.testing.assert_array_equal(rec.flag_off.values["id"], np.array([1]))
+
+    def test_attach_fields_on_conflict_override_and_raise(self):
+        from vectorbt.records.decorators import attach_fields, override_field_config
+
+        dt = np.dtype(
+            [("id", np.int64), ("col", np.int64), ("idx", np.int64), ("flag", np.int64)],
+            align=True,
+        )
+
+        @attach_fields(dict(flag=dict(on_conflict="override", attach_filters={0: "flag_off", 1: "flag_on"})))
+        @override_field_config(dict(dtype=dt))
+        class OverrideRecords(vbt.records.Records):
+            @property
+            def flag(self):
+                return "existing"
+
+            @property
+            def flag_on(self):
+                return "existing_filter"
+
+        arr = np.array([(0, 0, 0, 1), (1, 0, 1, 0)], dtype=dt)
+        rec = OverrideRecords(vbt.ArrayWrapper(index=[0, 1], columns=["a"], ndim=2), arr)
+        np.testing.assert_array_equal(rec.flag.values, np.array([1, 0]))
+        np.testing.assert_array_equal(rec.flag_on.values["id"], np.array([0]))
+
+        with pytest.raises(ValueError, match="already exists"):
+
+            @attach_fields(dict(flag=dict(on_conflict="raise")))
+            @override_field_config(dict(dtype=dt))
+            class RaiseFieldRecords(vbt.records.Records):
+                @property
+                def flag(self):
+                    return "existing"
+
+        with pytest.raises(ValueError, match="already exists"):
+
+            @attach_fields(dict(flag=dict(attach_filters={1: "flag_on"}, on_conflict="raise")))
+            @override_field_config(dict(dtype=dt))
+            class RaiseFilterRecords(vbt.records.Records):
+                @property
+                def flag_on(self):
+                    return "existing"
+
+        with pytest.raises(ValueError, match="invalid for on_conflict"):
+
+            @attach_fields(dict(flag=dict(on_conflict="unknown")))
+            @override_field_config(dict(dtype=dt))
+            class InvalidConflictRecords(vbt.records.Records):
+                @property
+                def flag(self):
+                    return "existing"
 
 
 # ############# ranges.py ############# #

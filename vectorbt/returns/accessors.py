@@ -237,10 +237,10 @@ class ReturnsAccessor(GenericAccessor):
     def indexing_func(self: ReturnsAccessorT, pd_indexing_func: tp.PandasIndexingFunc, **kwargs) -> ReturnsAccessorT:
         """Perform indexing on `ReturnsAccessor`."""
         new_wrapper, idx_idxs, _, col_idxs = self.wrapper.indexing_func_meta(pd_indexing_func, **kwargs)
-        new_obj = new_wrapper.wrap(self.to_2d_array()[idx_idxs, :][:, col_idxs], group_by=False)
+        new_obj = new_wrapper.wrap(self._index_2d_array(self.to_2d_array(), idx_idxs, col_idxs), group_by=False)
         if self.benchmark_rets is not None:
             new_benchmark_rets = new_wrapper.wrap(
-                to_2d_array(self.benchmark_rets)[idx_idxs, :][:, col_idxs],
+                self._index_2d_array(to_2d_array(self.benchmark_rets), idx_idxs, col_idxs),
                 group_by=False,
             )
         else:

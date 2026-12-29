@@ -589,7 +589,10 @@ class ArrayWrapper(Configured, PandasIndexer):
             arr = np.asarray(arr)
             checks.assert_ndim(arr, (1, 2))
             if fillna is not None:
-                arr[pd.isnull(arr)] = fillna
+                mask = pd.isnull(arr)
+                if np.any(mask):
+                    arr = arr.copy()
+                    arr[mask] = fillna
             arr = reshape_fns.soft_to_ndim(arr, self.ndim)
             checks.assert_shape_equal(arr, index, axis=(0, 0))
             if arr.ndim == 2:
@@ -661,7 +664,10 @@ class ArrayWrapper(Configured, PandasIndexer):
 
             arr = np.asarray(arr)
             if fillna is not None:
-                arr[pd.isnull(arr)] = fillna
+                mask = pd.isnull(arr)
+                if np.any(mask):
+                    arr = arr.copy()
+                    arr[mask] = fillna
             if arr.ndim == 0:
                 # Scalar per Series/DataFrame
                 return pd.Series(arr.reshape(1), dtype=dtype)[0]
@@ -721,10 +727,10 @@ class ArrayWrapper(Configured, PandasIndexer):
         _self = self.resolve(group_by=group_by)
         return _self.wrap(np.full(_self.shape_2d, fill_value), **kwargs)
 
-    def fill_reduced(self, fill_value: tp.Scalar, group_by: tp.GroupByLike = None, **kwargs) -> tp.SeriesFrame:
+    def fill_reduced(self, fill_value: tp.Scalar, group_by: tp.GroupByLike = None, **kwargs) -> tp.MaybeSeries:
         """Fill a reduced Series/DataFrame."""
         _self = self.resolve(group_by=group_by)
-        return _self.wrap(np.full(_self.shape_2d[1], fill_value), **kwargs)
+        return _self.wrap_reduced(np.full(_self.shape_2d[1], fill_value), **kwargs)
 
 
 WrappingT = tp.TypeVar("WrappingT", bound="Wrapping")
@@ -851,9 +857,9 @@ class Wrapping(Configured, PandasIndexer, AttrResolver):
 
         `column` can be a label-based position as well as an integer position (if label fails)."""
         if column is not None:
-            if wrapper.ndim == 1:
-                raise TypeError("This object already contains one column of data")
             if wrapper.grouper.is_grouped():
+                if wrapper.grouped_ndim == 1:
+                    raise TypeError("This object already contains one group of data")
                 if column not in wrapper.get_columns():
                     if isinstance(column, int):
                         if isinstance(obj, pd.DataFrame):
@@ -861,6 +867,8 @@ class Wrapping(Configured, PandasIndexer, AttrResolver):
                         return obj.iloc[column]
                     raise KeyError(f"Group '{column}' not found")
             else:
+                if wrapper.ndim == 1:
+                    raise TypeError("This object already contains one column of data")
                 if column not in wrapper.columns:
                     if isinstance(column, int):
                         if isinstance(obj, pd.DataFrame):

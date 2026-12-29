@@ -52,6 +52,13 @@ def get_ranges_arr(starts: tp.ArrayLike, ends: tp.ArrayLike) -> tp.Array1d:
         ends_arr = np.array([ends_arr])
     starts_arr, ends_arr = np.broadcast_arrays(starts_arr, ends_arr)
     counts = ends_arr - starts_arr
+    mask = counts > 0
+    if not mask.any():
+        return np.empty(0, dtype=int)
+    if not mask.all():
+        starts_arr = starts_arr[mask]
+        ends_arr = ends_arr[mask]
+        counts = counts[mask]
     counts_csum = counts.cumsum()
     id_arr = np.ones(counts_csum[-1], dtype=int)
     id_arr[0] = starts_arr[0]
@@ -64,6 +71,10 @@ def uniform_summing_to_one_nb(n: int) -> tp.Array1d:
     """Generate random floats summing to one.
 
     See # https://stackoverflow.com/a/2640067/8141780"""
+    if n < 0:
+        raise ValueError("n must be non-negative")
+    if n == 0:
+        return np.empty(0, dtype=np.float64)
     rand_floats = np.empty(n + 1, dtype=np.float64)
     rand_floats[0] = 0.0
     rand_floats[1] = 1.0

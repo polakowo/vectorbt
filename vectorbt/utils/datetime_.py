@@ -61,7 +61,7 @@ def naive_to_tzaware_time(t: time, tz_out: tp.Optional[tzinfo]) -> time:
     """Return as non-naive time.
 
     `datetime.time` should not have `tzinfo` set."""
-    return datetime.combine(datetime.today(), t).astimezone(tz_out).time().replace(tzinfo=tz_out)
+    return datetime.combine(datetime.today(), t).astimezone(tz_out).timetz()
 
 
 def convert_naive_time(t: time, tz_out: tp.Optional[tzinfo]) -> time:

@@ -1,7 +1,10 @@
+import pickle
 import warnings
-from copy import deepcopy
+from copy import copy, deepcopy
 from datetime import datetime, timedelta
+from multiprocessing.reduction import ForkingPickler
 
+import dill
 import numpy as np
 import pandas as pd
 import pytest
@@ -695,6 +698,223 @@ def test_build_call_seq_nb():
     set_seed(seed)
     out2 = nb.build_call_seq((10, 10), group_lens, CallSeqType.Random)
     np.testing.assert_array_equal(out1, out2)
+
+
+@njit
+def count_pre_segment_func_nb(c, pre_counts):
+    pre_counts[c.i, c.group] += 1
+    return ()
+
+
+@njit
+def count_post_segment_func_nb(c, post_counts):
+    post_counts[c.i, c.group] += 1
+
+
+@njit
+def count_order_func_nb(c, order_counts):
+    order_counts[c.i, c.group] += 1
+    return nb.order_nb(1.0, 1.0)
+
+
+@njit
+def count_flex_order_func_nb(c, order_counts):
+    if c.call_idx < c.group_len:
+        order_counts[c.i, c.group] += 1
+        return c.from_col + c.call_idx, nb.order_nb(1.0, 1.0)
+    return -1, nb.order_nothing_nb()
+
+
+@njit
+def toggle_even_row_pre_segment_func_nb(c):
+    if c.i % 2 == 0:
+        c.segment_mask[c.i, c.group] = True
+    return ()
+
+
+@pytest.mark.parametrize(
+    "kernel_name",
+    ["simulate_nb", "simulate_row_wise_nb", "flex_simulate_nb", "flex_simulate_row_wise_nb"],
+)
+@pytest.mark.parametrize(
+    "segment_mask,flex_2d,call_pre_segment,call_post_segment,expected_mask",
+    [
+        (
+            None,  # exercise default np.asarray(True)
+            True,
+            False,
+            False,
+            np.ones((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.asarray(False),
+            True,
+            False,
+            False,
+            np.zeros((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.asarray(False),
+            True,
+            True,
+            True,
+            np.zeros((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.array([True, False]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([True, False]), (5, 2)),
+        ),
+        (
+            np.array([True]),
+            True,
+            False,
+            False,
+            np.ones((5, 2), dtype=np.bool_),
+        ),
+        (
+            np.array([True, False, True, False, True]),
+            False,
+            False,
+            False,
+            np.broadcast_to(np.array([True, False, True, False, True])[:, None], (5, 2)),
+        ),
+        (
+            np.array([[True], [False], [True], [False], [True]]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([[True], [False], [True], [False], [True]]), (5, 2)),
+        ),
+        (
+            np.array([[False, True]]),
+            True,
+            False,
+            False,
+            np.broadcast_to(np.array([[False, True]]), (5, 2)),
+        ),
+        (
+            np.array(
+                [
+                    [False, False],
+                    [False, True],
+                    [True, False],
+                    [True, True],
+                    [False, False],
+                ]
+            ),
+            True,
+            False,
+            False,
+            np.array(
+                [
+                    [False, False],
+                    [False, True],
+                    [True, False],
+                    [True, True],
+                    [False, False],
+                ]
+            ),
+        ),
+    ],
+)
+def test_simulate_kernels_flex_segment_mask(
+    kernel_name, segment_mask, flex_2d, call_pre_segment, call_post_segment, expected_mask
+):
+    target_shape = (5, 3)
+    group_lens = np.array([2, 1])
+    init_cash = np.array([100.0, 100.0])
+    close = np.ones(target_shape)
+    pre_counts = np.zeros((5, 2), dtype=np.int64)
+    order_counts = np.zeros((5, 2), dtype=np.int64)
+    post_counts = np.zeros((5, 2), dtype=np.int64)
+
+    kwargs = dict(
+        target_shape=target_shape,
+        group_lens=group_lens,
+        init_cash=init_cash,
+        cash_sharing=True,
+        call_pre_segment=call_pre_segment,
+        call_post_segment=call_post_segment,
+        pre_segment_func_nb=count_pre_segment_func_nb,
+        pre_segment_args=(pre_counts,),
+        post_segment_func_nb=count_post_segment_func_nb,
+        post_segment_args=(post_counts,),
+        close=close,
+        flex_2d=flex_2d,
+    )
+    if segment_mask is not None:
+        kwargs["segment_mask"] = segment_mask
+    if kernel_name.startswith("flex_"):
+        kwargs["flex_order_func_nb"] = count_flex_order_func_nb
+        kwargs["flex_order_args"] = (order_counts,)
+    else:
+        kwargs["call_seq"] = nb.build_call_seq(target_shape, group_lens)
+        kwargs["order_func_nb"] = count_order_func_nb
+        kwargs["order_args"] = (order_counts,)
+
+    order_records, _ = getattr(nb, kernel_name)(**kwargs)
+
+    expected_pre = np.ones((5, 2), dtype=np.int64) if call_pre_segment else expected_mask.astype(np.int64)
+    expected_post = np.ones((5, 2), dtype=np.int64) if call_post_segment else expected_mask.astype(np.int64)
+    expected_orders = expected_mask.astype(np.int64) * group_lens[None, :]
+    np.testing.assert_array_equal(pre_counts, expected_pre)
+    np.testing.assert_array_equal(post_counts, expected_post)
+    np.testing.assert_array_equal(order_counts, expected_orders)
+    assert len(order_records) == int(expected_orders.sum())
+
+
+@pytest.mark.parametrize(
+    "kernel_name",
+    ["simulate_nb", "simulate_row_wise_nb", "flex_simulate_nb", "flex_simulate_row_wise_nb"],
+)
+def test_simulate_kernels_inplace_segment_mask(kernel_name):
+    target_shape = (5, 3)
+    group_lens = np.array([2, 1])
+    init_cash = np.array([100.0, 100.0])
+    close = np.ones(target_shape)
+    segment_mask = np.zeros((5, 2), dtype=np.bool_)
+    order_counts = np.zeros((5, 2), dtype=np.int64)
+    post_counts = np.zeros((5, 2), dtype=np.int64)
+
+    kwargs = dict(
+        target_shape=target_shape,
+        group_lens=group_lens,
+        init_cash=init_cash,
+        cash_sharing=True,
+        segment_mask=segment_mask,
+        call_pre_segment=True,
+        call_post_segment=False,
+        pre_segment_func_nb=toggle_even_row_pre_segment_func_nb,
+        post_segment_func_nb=count_post_segment_func_nb,
+        post_segment_args=(post_counts,),
+        close=close,
+    )
+    if kernel_name.startswith("flex_"):
+        kwargs["flex_order_func_nb"] = count_flex_order_func_nb
+        kwargs["flex_order_args"] = (order_counts,)
+    else:
+        kwargs["call_seq"] = nb.build_call_seq(target_shape, group_lens)
+        kwargs["order_func_nb"] = count_order_func_nb
+        kwargs["order_args"] = (order_counts,)
+
+    order_records, _ = getattr(nb, kernel_name)(**kwargs)
+
+    expected_mask = np.array(
+        [
+            [True, True],
+            [False, False],
+            [True, True],
+            [False, False],
+            [True, True],
+        ]
+    )
+    expected_orders = expected_mask.astype(np.int64) * group_lens[None, :]
+    np.testing.assert_array_equal(post_counts, expected_mask.astype(np.int64))
+    np.testing.assert_array_equal(order_counts, expected_orders)
+    assert len(order_records) == int(expected_orders.sum())
 
 
 # ############# from_orders ############# #
@@ -8663,6 +8883,81 @@ class TestFromOrderFunc:
                 flexible=test_flexible,
             )
 
+    @pytest.mark.parametrize("test_row_wise", [False, True])
+    @pytest.mark.parametrize("test_flexible", [False, True])
+    def test_segment_mask_bool_and_int(self, test_row_wise, test_flexible):
+        order_func = flex_order_func_nb if test_flexible else order_func_nb
+
+        pf_false = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=False,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        pf_np_false = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=np.bool_(False),
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        assert pf_false.orders.count() == 0
+        record_arrays_close(pf_false.order_records, pf_np_false.order_records)
+
+        pf_true = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=True,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        pf_default = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=None,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        record_arrays_close(pf_true.order_records, pf_default.order_records)
+
+        pf_step = vbt.Portfolio.from_order_func(
+            price,
+            order_func,
+            np.asarray(1.0),
+            segment_mask=2,
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+        )
+        np.testing.assert_array_equal(pf_step.order_records["idx"], np.array([0, 2, 4]))
+
+        # Verify broadcasted mask shape and values for grouped multi-column input
+        captured = []
+
+        def post_sim_func(c, lst):
+            lst.append(c.segment_mask)
+
+        pf_grouped_false = vbt.Portfolio.from_order_func(
+            price_wide,
+            order_func.py_func,
+            np.asarray(1.0),
+            group_by=np.array([0, 0, 1]),
+            segment_mask=False,
+            post_sim_func_nb=post_sim_func,
+            post_sim_args=(captured,),
+            row_wise=test_row_wise,
+            flexible=test_flexible,
+            use_numba=False,
+        )
+        assert len(pf_grouped_false.order_records) == 0
+        np.testing.assert_array_equal(pf_grouped_false.orders.count().values, np.array([0, 0]))
+        assert captured[0].dtype == np.bool_
+        np.testing.assert_array_equal(captured[0], np.full((price_wide.shape[0], 2), False))
+
 
 # ############# Portfolio ############# #
 
@@ -8736,6 +9031,20 @@ class TestPortfolio:
         assert vbt.Portfolio.loads(pf2.dumps()) == pf2
         pf2.save(tmp_path / "pf")
         assert vbt.Portfolio.load(tmp_path / "pf") == pf2
+
+    def test_pickle(self):
+        prev_caching = dict(vbt.settings.caching)
+        vbt.settings.caching.reset()
+        try:
+            assert copy(pf).close is pf.close
+            pf_cached = pf.copy()
+            expected_stats = pf_cached.stats(column="a", group_by=False)
+            for serializer in (pickle, ForkingPickler, dill):
+                unpickled = serializer.loads(serializer.dumps(pf_cached))
+                assert unpickled == pf_cached
+                pd.testing.assert_series_equal(unpickled.stats(column="a", group_by=False), expected_stats)
+        finally:
+            vbt.settings.caching.update(prev_caching, force=True)
 
     def test_wrapper(self):
         pd.testing.assert_index_equal(pf.wrapper.index, price_na.index)
@@ -11702,3 +12011,85 @@ def test_fill_position_record_from_idxs_matches_fill_position_record():
     nb.fill_position_record_nb(expected[0], 7, interleaved[tidxs_a])
     nb.fill_position_record_from_idxs_nb(actual[0], 7, interleaved, tidxs_a)
     record_arrays_close(actual, expected)
+
+
+def test_fill_entry_trades_in_position_from_col_idxs_matches_wrapper():
+    """fill_entry_trades_in_position_from_col_idxs_nb must match fill_entry_trades_in_position_nb."""
+    close = pd.DataFrame(
+        {
+            "a": [10.0, 11.0, 12.0, 15.0, 14.0],
+            "empty": [20.0, 20.0, 20.0, 20.0, 20.0],
+            "b": [50.0, 45.0, 40.0, 35.0, 30.0],
+        },
+        index=pd.date_range("2020-01-01", periods=5, freq="D"),
+    )
+    size = pd.DataFrame(
+        {
+            "a": [1.0, 2.0, -1.0, -2.0, 1.5],
+            "empty": [0.0, 0.0, 0.0, 0.0, 0.0],
+            "b": [-1.0, -2.0, 1.5, 2.5, -1.0],
+        },
+        index=close.index,
+    )
+    pf = vbt.Portfolio.from_orders(close, size, fees=0.002, fixed_fees=0.5, init_cash=1000.0)
+    orders = pf.orders.records_arr
+
+    # Interleave orders across columns so col_idxs is non-contiguous.
+    order = np.argsort(orders["idx"], kind="stable")
+    interleaved = orders[order].copy()
+    col_map = vbt.records.nb.col_map_nb(interleaved["col"], close.shape[1])
+    col_idxs, col_lens = col_map
+    col_start_idxs = np.cumsum(col_lens) - col_lens
+
+    # Exercise both col=0 (empty col_lens[:0] slice) and col=2 (after an empty column).
+    for col, direction in [(0, vbt.portfolio.enums.TradeDirection.Long), (2, vbt.portfolio.enums.TradeDirection.Short)]:
+        first_c = 0
+        last_c = int(col_lens[col]) - 1
+        first_order = interleaved[col_idxs[col_start_idxs[col] + first_c]]
+        expected = np.empty(len(interleaved), dtype=vbt.portfolio.enums.trade_dt)
+        actual = np.empty(len(interleaved), dtype=vbt.portfolio.enums.trade_dt)
+
+        expected_tidx = nb.fill_entry_trades_in_position_nb(
+            interleaved,
+            col_map,
+            col,
+            first_c,
+            last_c,
+            first_order["size"],
+            first_order["fees"],
+            close.shape[0] - 1,
+            3.0,
+            45.0,
+            1.2,
+            direction,
+            vbt.portfolio.enums.TradeStatus.Closed,
+            col + 5,
+            expected,
+            0,
+        )
+        actual_tidx = nb.fill_entry_trades_in_position_from_col_idxs_nb(
+            interleaved,
+            col_idxs,
+            int(col_start_idxs[col]),
+            col,
+            first_c,
+            last_c,
+            first_order["size"],
+            first_order["fees"],
+            close.shape[0] - 1,
+            3.0,
+            45.0,
+            1.2,
+            direction,
+            vbt.portfolio.enums.TradeStatus.Closed,
+            col + 5,
+            actual,
+            0,
+        )
+        assert actual_tidx == expected_tidx > 0
+        record_arrays_close(actual[:actual_tidx], expected[:expected_tidx])
+
+    # Also check get_entry_trades_nb produces identical results on interleaved vs column-major orders.
+    expected_trades = nb.get_entry_trades_nb(orders, close.values, vbt.records.nb.col_map_nb(orders["col"], close.shape[1]))
+    actual_trades = nb.get_entry_trades_nb(interleaved, close.values, col_map)
+    assert np.array_equal(actual_trades, expected_trades)

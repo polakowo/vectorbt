@@ -700,9 +700,17 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                         and 0 in v.columns
                     ):
                         column = 0
-                    v = v[column]
+                    if self.missing_columns == "nan" and column not in v.columns:
+                        v = pd.Series(np.nan, index=v.index, name=self.data[k].name)
+                    else:
+                        v = v[column]
             else:
-                v = v[self.data[k].columns]
+                if isinstance(v, pd.Series):
+                    v = v.to_frame()
+                if self.missing_columns == "nan":
+                    v = v.reindex(columns=self.data[k].columns)
+                else:
+                    v = v[self.data[k].columns]
             stored = self.data[k]
             if isinstance(v.index, pd.DatetimeIndex) and isinstance(stored.index, pd.DatetimeIndex):
                 if v.index.tz is not None and stored.index.tz is not None:
@@ -736,7 +744,8 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
         else:
             columns = first_data.columns
         if len(self.symbols) > 1:
-            new_data = {c: pd.DataFrame(index=index, columns=pd.Index(self.symbols, name=level_name)) for c in columns}
+            symbol_columns = pd.Index(self.symbols, name=level_name, tupleize_cols=False)
+            new_data = {c: pd.DataFrame(index=index, columns=symbol_columns) for c in columns}
         else:
             new_data = {}
         for c in columns:
@@ -746,7 +755,7 @@ class Data(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=MetaData):
                 else:
                     col_data = self.data[s][c]
                 if len(self.symbols) > 1:
-                    new_data[c].loc[:, s] = col_data
+                    new_data[c][s] = col_data
                 else:
                     # A float placeholder can round integers or reject non-numeric columns.
                     new_data[c] = pd.Series(col_data, index=index, copy=True)

@@ -11,10 +11,12 @@
 
 """
 
+import copyreg
 import inspect
 import pickle
 from collections import namedtuple
 from copy import copy, deepcopy
+from functools import partial
 
 import dill
 
@@ -165,7 +167,7 @@ def update_dict(
 
     for k, v in y.items():
         if nested and k in x and isinstance(x[k], dict) and isinstance(v, dict) and not isinstance(v, atomic_dict):
-            update_dict(x[k], v, force=force)
+            update_dict(x[k], v, nested=nested, force=force, same_keys=same_keys)
         else:
             if same_keys and k not in x:
                 continue
@@ -198,7 +200,7 @@ def merge_dicts(
             dicts = tuple([copy_dict(dct, copy_mode=copy_mode, nested=nested) for dct in dicts])
     x, y = dicts[0], dicts[1]
     should_update = True
-    if x.__class__ is dict and y.__class__ is dict and len(x) == 0:
+    if x.__class__ is dict and y.__class__ is dict and len(x) == 0 and not same_keys:
         x = y
         should_update = False
     if isinstance(x, atomic_dict) or isinstance(y, atomic_dict):
@@ -636,6 +638,8 @@ class Config(PickleableDict, Documented):
 
     def to_dict(self, nested: tp.Optional[bool] = None) -> dict:
         """Convert to dict."""
+        if nested is None:
+            nested = self.nested_
         return convert_to_dict(self, nested=nested)
 
     def reset(self, force: bool = False, **reset_dct_copy_kwargs) -> None:
@@ -659,6 +663,20 @@ class Config(PickleableDict, Documented):
         reset_dct_copy_kwargs = merge_dicts(self.reset_dct_copy_kwargs_, reset_dct_copy_kwargs)
         reset_dct = copy_dict(dict(self), **reset_dct_copy_kwargs)
         self.__dict__["_reset_dct_"] = reset_dct
+
+    def __getstate__(self) -> tp.Tuple[dict, dict]:
+        """Return state for pickling."""
+        return dict(self), self.__dict__.copy()
+
+    def __setstate__(self, state: tp.Tuple[dict, dict]) -> None:
+        """Restore state from unpickling."""
+        dct, attrs = state
+        self.__dict__.update(attrs)
+        self.update(dct, nested=False, force=True)
+
+    def __reduce__(self) -> tp.Tuple:
+        """Reduce config without triggering dict item assignment before attributes are restored."""
+        return (copyreg.__newobj__, (self.__class__,), self.__getstate__())
 
     def dumps(self, **kwargs) -> bytes:
         """Pickle to bytes."""
@@ -809,6 +827,28 @@ class Configured(Pickleable, Documented):
 
         See `Configured.replace`."""
         return self.replace(copy_mode_=copy_mode, nested_=nested, cls_=cls)
+
+    def __copy__(self: ConfiguredT) -> ConfiguredT:
+        """Shallow operation, primarily used by `copy.copy`.
+
+        Shares the config and all attributes with the original. See `Configured.copy` for a new instance."""
+        self_copy = self.__class__.__new__(self.__class__)
+        self_copy.__dict__.update(self.__dict__)
+        return self_copy
+
+    def __deepcopy__(self: ConfiguredT, memo: tp.DictLike = None) -> ConfiguredT:
+        """Deep operation, primarily used by `copy.deepcopy`."""
+        if memo is None:
+            memo = {}
+        self_copy = self.__class__.__new__(self.__class__)
+        memo[id(self)] = self_copy
+        self_copy.__dict__.update(deepcopy(self.__dict__, memo))
+        return self_copy
+
+    def __reduce__(self) -> tp.Tuple:
+        """Reduce to the config and the writeable attributes, the same data as in `Configured.dumps`."""
+        attrs = {attr: getattr(self, attr) for attr in self.writeable_attrs}
+        return partial(self.__class__, **self.config), (), attrs
 
     def dumps(self, **kwargs) -> bytes:
         """Pickle to bytes."""

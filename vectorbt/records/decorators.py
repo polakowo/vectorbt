@@ -108,19 +108,20 @@ def attach_fields(*args, on_conflict: str = "raise") -> tp.Union[WrapperFuncT, t
                 attr_name += "_"
             return attr_name
 
-        def _check_attr_name(attr_name, _on_conflict: str = on_conflict) -> None:
+        def _check_attr_name(attr_name: str, _on_conflict: str = on_conflict) -> bool:
             if attr_name not in cls.field_config.get("settings", {}):
                 # Consider only attributes that are not listed in the field config
                 if hasattr(cls, attr_name):
                     if _on_conflict.lower() == "raise":
                         raise ValueError(f"An attribute with the name '{attr_name}' already exists in {cls}")
                     if _on_conflict.lower() == "ignore":
-                        return
+                        return False
                     if _on_conflict.lower() == "override":
-                        return
+                        return True
                     raise ValueError(f"Value '{_on_conflict}' is invalid for on_conflict")
                 if keyword.iskeyword(attr_name):
                     raise ValueError(f"Name '{attr_name}' is a keyword and cannot be used as an attribute name")
+            return True
 
         if dtype is not None:
             for field_name in dtype.names:
@@ -142,18 +143,18 @@ def attach_fields(*args, on_conflict: str = "raise") -> tp.Union[WrapperFuncT, t
 
                 if attach:
                     target_name = _prepare_attr_name(target_name)
-                    _check_attr_name(target_name, _on_conflict)
+                    if _check_attr_name(target_name, _on_conflict):
 
-                    def new_prop(
-                        self,
-                        _field_name: str = field_name,
-                        _defaults: tp.KwargsLike = defaults,
-                    ) -> MappedArray:
-                        return self.get_map_field(_field_name, **_defaults)
+                        def new_prop(
+                            self,
+                            _field_name: str = field_name,
+                            _defaults: tp.KwargsLike = defaults,
+                        ) -> MappedArray:
+                            return self.get_map_field(_field_name, **_defaults)
 
-                    new_prop.__doc__ = f"Mapped array of the field `{field_name}`."
-                    new_prop.__name__ = target_name
-                    setattr(cls, target_name, cached_property(new_prop))
+                        new_prop.__doc__ = f"Mapped array of the field `{field_name}`."
+                        new_prop.__name__ = target_name
+                        setattr(cls, target_name, cached_property(new_prop))
 
                 if attach_filters:
                     if isinstance(attach_filters, bool):
@@ -170,7 +171,8 @@ def attach_fields(*args, on_conflict: str = "raise") -> tp.Union[WrapperFuncT, t
                         if target_filter_name is None:
                             continue
                         target_filter_name = _prepare_attr_name(target_filter_name)
-                        _check_attr_name(target_filter_name, _on_conflict)
+                        if not _check_attr_name(target_filter_name, _on_conflict):
+                            continue
                         if target_filter_name in filter_defaults:
                             __filter_defaults = filter_defaults[target_filter_name]
                         else:

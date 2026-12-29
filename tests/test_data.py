@@ -604,6 +604,116 @@ class TestData:
         else:
             pd.testing.assert_series_equal(data.update().data["A"], pd.Series([1.0, expected]))
 
+    @pytest.mark.parametrize("as_series_update", [False, True])
+    def test_update_missing_columns_nan(self, as_series_update):
+        init_idx = pd.date_range("2020-01-01", periods=2, tz="UTC")
+        upd_idx = pd.date_range("2020-01-03", periods=1, tz="UTC")
+        full_idx = pd.date_range("2020-01-01", periods=3, tz="UTC")
+
+        class UpdatingData(vbt.Data):
+            @classmethod
+            def download_symbol(cls, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx)
+                return pd.DataFrame({"Close": [10.0, 20.0]}, index=init_idx)
+
+            def update_symbol(self, symbol, **kwargs):
+                val = 3.5 if symbol == "A" else 30.0
+                if as_series_update:
+                    return pd.Series([val], index=upd_idx, name="Close")
+                return pd.DataFrame({"Close": [val]}, index=upd_idx)
+
+        with pytest.warns(UserWarning, match="Symbols have mismatching columns"):
+            data = UpdatingData.download(["A", "B"], missing_columns="nan")
+
+        updated = data.update()
+        pd.testing.assert_frame_equal(
+            updated.data["A"],
+            pd.DataFrame({"Close": [1.5, 2.5, 3.5], "Open": [1.0, 2.0, np.nan]}, index=full_idx),
+        )
+        pd.testing.assert_frame_equal(
+            updated.data["B"],
+            pd.DataFrame({"Close": [10.0, 20.0, 30.0], "Open": [np.nan, np.nan, np.nan]}, index=full_idx),
+        )
+        pd.testing.assert_index_equal(updated.wrapper.columns, pd.Index(["Close", "Open"]))
+
+    def test_update_missing_columns_nan_series_and_single_symbol(self):
+        class SingleFrameData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5]}, index=[2])
+
+        frame_data = SingleFrameData.from_data(
+            {"A": pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=[0, 1])},
+            missing_columns="nan",
+        )
+        updated_frame = frame_data.update()
+        pd.testing.assert_frame_equal(
+            updated_frame.data["A"],
+            pd.DataFrame({"Open": [1.0, 2.0, np.nan], "Close": [1.5, 2.5, 3.5]}, index=[0, 1, 2]),
+        )
+
+        class MissingSeriesColData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Other": [3.5]}, index=[2])
+
+        sr_data = MissingSeriesColData.from_data(
+            {"A": pd.Series([1.0, 2.0], index=[0, 1], name="Close")},
+            missing_columns="nan",
+        )
+        updated_sr = sr_data.update()
+        pd.testing.assert_series_equal(
+            updated_sr.data["A"],
+            pd.Series([1.0, 2.0, np.nan], index=[0, 1, 2], name="Close"),
+        )
+
+    def test_update_missing_columns_drop_and_raise(self):
+        init_idx = pd.date_range("2020-01-01", periods=2, tz="UTC")
+        upd_idx = pd.date_range("2020-01-03", periods=1, tz="UTC")
+        full_idx = pd.date_range("2020-01-01", periods=3, tz="UTC")
+
+        class DropData(vbt.Data):
+            @classmethod
+            def download_symbol(cls, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx)
+                return pd.DataFrame({"Close": [10.0, 20.0]}, index=init_idx)
+
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5 if symbol == "A" else 30.0]}, index=upd_idx)
+
+        with pytest.warns(UserWarning, match="Symbols have mismatching columns"):
+            drop_data = DropData.download(["A", "B"], missing_columns="drop")
+        updated_drop = drop_data.update()
+        pd.testing.assert_frame_equal(
+            updated_drop.data["A"], pd.DataFrame({"Close": [1.5, 2.5, 3.5]}, index=full_idx)
+        )
+        pd.testing.assert_frame_equal(
+            updated_drop.data["B"], pd.DataFrame({"Close": [10.0, 20.0, 30.0]}, index=full_idx)
+        )
+
+        class MissingInUpdateData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                return pd.DataFrame({"Close": [3.5 if symbol == "A" else 30.0]}, index=upd_idx)
+
+        base_frames = {
+            "A": pd.DataFrame({"Open": [1.0, 2.0], "Close": [1.5, 2.5]}, index=init_idx),
+            "B": pd.DataFrame({"Open": [9.0, 19.0], "Close": [10.0, 20.0]}, index=init_idx),
+        }
+        for missing in ["drop", "raise"]:
+            data = MissingInUpdateData.from_data(base_frames, missing_columns=missing)
+            with pytest.raises(KeyError):
+                data.update()
+
+        class MismatchInUpdateData(vbt.Data):
+            def update_symbol(self, symbol, **kwargs):
+                if symbol == "A":
+                    return pd.DataFrame({"Open": [3.0], "Close": [3.5]}, index=upd_idx)
+                return pd.DataFrame({"Close": [30.0]}, index=upd_idx)
+
+        raise_data = MismatchInUpdateData.from_data(base_frames, missing_columns="raise")
+        with pytest.raises(ValueError, match="Symbols have mismatching columns"):
+            raise_data.update()
+
     def test_update(self):
         pd.testing.assert_series_equal(
             MyData.download(0, shape=(5,), return_arr=True).update().data[0],
@@ -1028,6 +1138,72 @@ class TestData:
         else:
             pd.testing.assert_series_equal(data.get(), payload)
 
+    @pytest.mark.parametrize("series_name", [None, "close"])
+    @pytest.mark.parametrize(
+        "symbols",
+        [
+            [("BTC", "USDT"), ("ETH", "USDT")],
+            [("BTC", "USDT"), ("ETH", "USDT", "PERP")],
+            [("BTC", "USDT"), "ETH"],
+        ],
+    )
+    def test_concat_and_get_tuple_symbols_series(self, series_name, symbols):
+        index = pd.date_range("2021-01-01", periods=3, tz="UTC")
+        s1 = pd.Series([1.0, 2.0, 3.0], index=index, name=series_name)
+        s2 = pd.Series([4.0, 5.0, 6.0], index=index, name=series_name)
+        data = vbt.Data.from_data({symbols[0]: s1, symbols[1]: s2})
+
+        expected_columns = pd.Index(symbols, name="symbol", tupleize_cols=False)
+        expected = pd.DataFrame([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], index=index, columns=expected_columns)
+
+        concat_data = data.concat()
+        assert list(concat_data) == [series_name]
+        assert not isinstance(concat_data[series_name].columns, pd.MultiIndex)
+        pd.testing.assert_frame_equal(concat_data[series_name], expected)
+        pd.testing.assert_frame_equal(data.get(), expected)
+        pd.testing.assert_series_equal(
+            data.get(symbols[0]),
+            pd.Series([1.0, 2.0, 3.0], index=index, name=symbols[0]),
+        )
+        pd.testing.assert_frame_equal(data.get(symbols), expected)
+
+        custom = data.concat(level_name="pair")[series_name]
+        assert custom.columns.name == "pair"
+        pd.testing.assert_frame_equal(
+            custom,
+            pd.DataFrame(
+                [[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]],
+                index=index,
+                columns=pd.Index(symbols, name="pair", tupleize_cols=False),
+            ),
+        )
+
+    def test_concat_and_get_tuple_symbols_frame(self):
+        index = pd.date_range("2021-01-01", periods=3, tz="UTC")
+        symbols = [("BTC", "USDT"), ("ETH", "USDT")]
+        df1 = pd.DataFrame({"Open": [1.0, 2.0, 3.0], "Close": [1.5, 2.5, 3.5]}, index=index)
+        df2 = pd.DataFrame({"Open": [4.0, 5.0, 6.0], "Close": [4.5, 5.5, 6.5]}, index=index)
+        data = vbt.Data.from_data({symbols[0]: df1, symbols[1]: df2})
+
+        expected_columns = pd.Index(symbols, name="symbol", tupleize_cols=False)
+        expected_open = pd.DataFrame([[1.0, 4.0], [2.0, 5.0], [3.0, 6.0]], index=index, columns=expected_columns)
+        expected_close = pd.DataFrame([[1.5, 4.5], [2.5, 5.5], [3.5, 6.5]], index=index, columns=expected_columns)
+
+        concat_data = data.concat()
+        assert list(concat_data) == ["Open", "Close"]
+        for frame in concat_data.values():
+            assert not isinstance(frame.columns, pd.MultiIndex)
+        pd.testing.assert_frame_equal(concat_data["Open"], expected_open)
+        pd.testing.assert_frame_equal(concat_data["Close"], expected_close)
+
+        got_open, got_close = data.get()
+        pd.testing.assert_frame_equal(got_open, expected_open)
+        pd.testing.assert_frame_equal(got_close, expected_close)
+        pd.testing.assert_frame_equal(data.get("Close"), expected_close)
+        got_list_open, got_list_close = data.get(["Open", "Close"])
+        pd.testing.assert_frame_equal(got_list_open, expected_open)
+        pd.testing.assert_frame_equal(got_list_close, expected_close)
+
     def test_concat(self):
         index = pd.DatetimeIndex(
             [
@@ -1345,6 +1521,143 @@ class TestData:
 
 
 # ############# custom.py ############# #
+
+
+class TestGBMData:
+    @pytest.mark.parametrize("I", [1, 3])
+    def test_update_continues_from_second_to_last(self, I):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            S0=50.0,
+            I=I,
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", seed=7)
+        expected_tail = vbt.GBMData.download_symbol(
+            "GBM",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=data.get().iloc[-2],
+            I=I,
+            seed=7,
+        )
+        expected = pd.concat((data.get().iloc[:-1], expected_tail))
+        expected.index.freq = "D"
+        if I == 1:
+            pd.testing.assert_series_equal(updated.get(), expected)
+        else:
+            pd.testing.assert_frame_equal(updated.get(), expected)
+
+    def test_update_s0_override(self):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", S0=200.0, seed=7)
+        expected_tail = vbt.GBMData.download_symbol(
+            "GBM",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        expected = pd.concat((data.get().iloc[:-1], expected_tail))
+        expected.index.freq = "D"
+        pd.testing.assert_series_equal(updated.get(), expected)
+        assert "S0" not in data.download_kwargs
+
+    def test_update_s0_override_symbol_dict(self):
+        data = vbt.GBMData.download(
+            ["A", "B"],
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            seed=42,
+        )
+        updated = data.update(end="2021-01-07 UTC", S0=vbt.symbol_dict({"A": 200.0}), seed=7)
+        expected_a_tail = vbt.GBMData.download_symbol(
+            "A",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        expected_b_tail = vbt.GBMData.download_symbol(
+            "B",
+            start="2021-01-05 UTC",
+            end="2021-01-07 UTC",
+            freq="1D",
+            S0=data.data["B"].iloc[-2],
+            seed=7,
+        )
+        expected_a = pd.concat((data.data["A"].iloc[:-1], expected_a_tail))
+        expected_a.index.freq = "D"
+        expected_b = pd.concat((data.data["B"].iloc[:-1], expected_b_tail))
+        expected_b.index.freq = "D"
+        pd.testing.assert_series_equal(updated.data["A"], expected_a)
+        pd.testing.assert_series_equal(updated.data["B"], expected_b)
+
+    @pytest.mark.parametrize("download_kwargs", [{}, {"S0": 50.0}])
+    def test_update_single_row(self, download_kwargs):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-01 UTC",
+            freq="1D",
+            seed=42,
+            **download_kwargs,
+        )
+        updated = data.update(end="2021-01-03 UTC", seed=42)
+        expected = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            seed=42,
+            **download_kwargs,
+        )
+        pd.testing.assert_series_equal(updated.get(), expected.get())
+
+        overridden = data.update(end="2021-01-03 UTC", S0=200.0, seed=7)
+        expected_overridden = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            S0=200.0,
+            seed=7,
+        )
+        pd.testing.assert_series_equal(overridden.get(), expected_overridden.get())
+
+    def test_update_empty(self):
+        data = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-05 UTC",
+            freq="1D",
+            S0=50.0,
+            seed=42,
+        ).iloc[:0]
+        updated = data.update(end="2021-01-03 UTC", seed=42)
+        expected = vbt.GBMData.download(
+            "GBM",
+            start="2021-01-01 UTC",
+            end="2021-01-03 UTC",
+            freq="1D",
+            S0=50.0,
+            seed=42,
+        )
+        pd.testing.assert_series_equal(updated.get(), expected.get())
+
 
 binance_end = pd.Timestamp("2021-01-02", tz="UTC")
 binance_start_ms = 1609459200000  # 2021-01-01 00:00 UTC

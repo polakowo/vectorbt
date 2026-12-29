@@ -297,7 +297,49 @@ def should_cache(func_name: str, instance: object, func: tp.Optional[tp.Callable
     return white_rank < black_rank
 
 
-_NOT_FOUND = object()
+class _NotFoundType:
+    """Sentinel type for cache misses that survives pickling and copying."""
+
+    def __deepcopy__(self, memo: tp.Optional[dict] = None) -> "_NotFoundType":
+        return _NOT_FOUND
+
+    def __reduce__(self) -> tp.Tuple:
+        return (_get_not_found, ())
+
+
+_NOT_FOUND = _NotFoundType()
+
+
+def _get_not_found() -> _NotFoundType:
+    return _NOT_FOUND
+
+
+class _CachedMethod:
+    """Pickleable wrapper around `functools.lru_cache` for `cached_method`."""
+
+    def __init__(self, func: tp.Callable, instance: object, maxsize: int = 128, typed: bool = False) -> None:
+        self.func = func
+        self.instance = instance
+        self.maxsize = maxsize
+        self.typed = typed
+        self.cached_func = lru_cache(maxsize=maxsize, typed=typed)(self._call)
+
+    def _call(self, *args, **kwargs) -> tp.Any:
+        return self.func(self.instance, *args, **kwargs)
+
+    def __call__(self, *args, **kwargs) -> tp.Any:
+        return self.cached_func(*args, **kwargs)
+
+    def __getattr__(self, name: str) -> tp.Any:
+        if name.startswith("__") and name.endswith("__"):
+            raise AttributeError(name)
+        return getattr(self.cached_func, name)
+
+    def __deepcopy__(self, memo: tp.Optional[dict] = None) -> _NotFoundType:
+        return _NOT_FOUND
+
+    def __reduce__(self) -> tp.Tuple:
+        return (_get_not_found, ())
 
 
 class cached_property(custom_property):
@@ -413,10 +455,6 @@ def cached_method(*args, maxsize: int = 128, typed: bool = False, **flags) -> tp
     def decorator(func: tp.Callable) -> cached_methodT:
         @wraps(func)
         def wrapper(instance: object, *args, **kwargs) -> tp.Any:
-            def partial_func(*args, **kwargs) -> tp.Any:
-                # Ignores non-hashable instances
-                return func(instance, *args, **kwargs)
-
             _func = None
             if hasattr(instance, wrapper.name):
                 _func = getattr(instance, wrapper.name)
@@ -429,8 +467,8 @@ def cached_method(*args, maxsize: int = 128, typed: bool = False, **flags) -> tp
                     # check if another thread filled cache while we awaited lock
                     cached_func = cache.get(wrapper.attrname, _NOT_FOUND)
                     if cached_func is _NOT_FOUND:
-                        cached_func = lru_cache(maxsize=wrapper.maxsize, typed=wrapper.typed)(partial_func)
-                        cache[wrapper.attrname] = cached_func  # store function instead of output
+                        cached_func = _CachedMethod(func, instance, maxsize=wrapper.maxsize, typed=wrapper.typed)
+                        cache[wrapper.attrname] = cached_func  # store wrapper instead of output
 
             # Check if object can be hashed
             hashable = True

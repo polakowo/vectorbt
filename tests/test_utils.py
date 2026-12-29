@@ -1,11 +1,12 @@
 import asyncio
 import os
 import pickle
-from collections import namedtuple
+from collections import defaultdict, namedtuple
 from copy import copy, deepcopy
 from datetime import datetime as _datetime, timedelta as _timedelta, time as _time, timezone as _timezone
 from itertools import product, combinations
 
+import dill
 import numpy as np
 import pandas as pd
 import pytest
@@ -18,6 +19,7 @@ from vectorbt.utils import (
     checks,
     config,
     decorators,
+    docs,
     math_,
     array_,
     random_,
@@ -191,11 +193,33 @@ class TestConfig:
         assert cfg.readonly_
         assert cfg["b"].readonly_
 
+        dct = {"sub": {"a": 1}}
+        config.update_dict(dct, {"sub": {"a": 2, "extra": 99}, "other": 3}, nested=True, same_keys=True)
+        assert dct == {"sub": {"a": 2}}
+
+        dct = {"a": {"b": {"c": 1}}}
+        config.update_dict(dct, {"a": {"b": {"c": 2, "d": 3}, "e": 4}, "f": 5}, nested=True, same_keys=True)
+        assert dct == {"a": {"b": {"c": 2}}}
+
+        dct = {"sub": {"a": 1}}
+        config.update_dict(dct, {"sub": {"a": 2, "extra": 99}, "other": 3}, nested=False, same_keys=True)
+        assert dct == {"sub": {"a": 2, "extra": 99}}
+
     def test_merge_dicts(self):
         assert config.merge_dicts({"a": 1}, {"b": 2}) == {"a": 1, "b": 2}
         assert config.merge_dicts({"a": 1}, {"a": 2}) == {"a": 2}
         assert config.merge_dicts({"a": {"b": 2}}, {"a": {"c": 3}}) == {"a": {"b": 2, "c": 3}}
         assert config.merge_dicts({"a": {"b": 2}}, {"a": {"b": 3}}) == {"a": {"b": 3}}
+        assert config.merge_dicts({}, {"a": 1}, same_keys=True) == {}
+        assert config.merge_dicts({}, {"a": 1}, {"b": 2}, same_keys=True) == {}
+        assert config.merge_dicts(None, {"a": 1}, same_keys=True) == {}
+        assert config.merge_dicts(
+            {"sub": {"a": 1}},
+            {"sub": {"a": 2, "extra": 99}, "other": 3},
+            nested=True,
+            same_keys=True,
+        ) == {"sub": {"a": 2}}
+        assert config.merge_dicts({"a": 1}, {"a": 2, "b": 3}, {"a": 4, "c": 5}, same_keys=True) == {"a": 4}
 
         def init_configs(**kwargs):
             lists = [[1, 2, 3], [4, 5, 6], [7, 8, 9], [10, 11, 12]]
@@ -781,6 +805,37 @@ class TestConfig:
         assert isinstance(_cfg["dct"]["dct"], config.Config)
         assert not _cfg["dct"]["dct"].readonly_
 
+    def test_config_to_dict(self):
+        cfg = config.Config(
+            dict(a=config.Config(dict(b=config.Config(dict(c=1))))),
+            nested=True,
+        )
+        dct = cfg.to_dict()
+        assert type(dct) is dict
+        assert type(dct["a"]) is dict
+        assert type(dct["a"]["b"]) is dict
+        assert dct == dict(a=dict(b=dict(c=1)))
+
+        dct_shallow = cfg.to_dict(nested=False)
+        assert type(dct_shallow) is dict
+        assert isinstance(dct_shallow["a"], config.Config)
+        assert isinstance(dct_shallow["a"]["b"], config.Config)
+        assert dct_shallow == dict(a=config.Config(dict(b=config.Config(dict(c=1)))))
+
+        flat_cfg = config.Config(
+            dict(a=config.Config(dict(b=1))),
+            nested=False,
+        )
+        flat_dct = flat_cfg.to_dict()
+        assert type(flat_dct) is dict
+        assert isinstance(flat_dct["a"], config.Config)
+        assert flat_dct == dict(a=config.Config(dict(b=1)))
+
+        nested_dct = flat_cfg.to_dict(nested=True)
+        assert type(nested_dct) is dict
+        assert type(nested_dct["a"]) is dict
+        assert nested_dct == dict(a=dict(b=1))
+
     def test_config_reset(self):
         cfg = config.Config(dict(a=0, dct=dict(b=0)), copy_kwargs=dict(copy_mode="shallow"))
         cfg["a"] = 1
@@ -895,6 +950,27 @@ class TestConfig:
         assert cfg2 == deepcopy(cfg1)
         assert cfg2.__dict__ == cfg1.__dict__
 
+    def test_config_pickle(self):
+        cfg = config.Config(
+            dct=dict(a=0, dct=dict(b=[1, 2, 3], dct=config.Config(dict(c=4), readonly=True))),
+            copy_kwargs=dict(copy_mode="deep", nested=True),
+            reset_dct=dict(b=0),
+            reset_dct_copy_kwargs=dict(copy_mode="deep", nested=True),
+            frozen_keys=True,
+            readonly=True,
+            nested=True,
+            convert_dicts=True,
+            as_attrs=True,
+        )
+        for serializer in (pickle, dill):
+            new_cfg = serializer.loads(serializer.dumps(cfg))
+            assert new_cfg == cfg
+            assert new_cfg.__dict__ == cfg.__dict__
+            assert new_cfg.readonly_
+            assert new_cfg.frozen_keys_
+            assert new_cfg.as_attrs_
+            assert new_cfg.dct.readonly_
+
     def test_get_func_kwargs(self):
         def f(a, *args, b=2, **kwargs):
             pass
@@ -947,8 +1023,68 @@ class TestConfig:
         assert new_h.my_attr == h.my_attr
         assert new_h.my_cfg == h.my_cfg
 
+    def test_configured_pickle(self):
+        h = _ConfiguredPickleTarget(1)
+        h.my_attr = 200
+        h.my_cfg["df"] = pd.DataFrame([1, 2, 3])
+        for serializer in (pickle, dill):
+            new_h = serializer.loads(serializer.dumps(h))
+            assert new_h == h
+            assert new_h.my_attr == h.my_attr
+            assert new_h.my_cfg == h.my_cfg
+
+    def test_configured_pickle_shared_data(self):
+        a = np.arange(1000.0)
+        h1, h2 = _ConfiguredPickleTarget(a), _ConfiguredPickleTarget(a, b=3)
+        new_h1, new_h2 = pickle.loads(pickle.dumps((h1, h2)))
+        assert new_h1.config["a"] is new_h2.config["a"]
+
+        buffers = []
+        dumps = pickle.dumps(h1, protocol=5, buffer_callback=buffers.append)
+        assert a.nbytes in [buffer.raw().nbytes for buffer in buffers]
+        assert len(dumps) < a.nbytes
+        assert pickle.loads(dumps, buffers=buffers) == h1
+
+    def test_configured_copy(self):
+        h = _ConfiguredPickleTarget((i for i in range(3)))  # generators can't be pickled
+        h.not_writeable = [1, 2, 3]
+        new_h = copy(h)
+        assert type(new_h) is type(h)
+        assert new_h.config is h.config
+        assert new_h.my_cfg is h.my_cfg
+        assert new_h.not_writeable is h.not_writeable
+
+        h = _ConfiguredPickleTarget([1, 2, 3])
+        h.not_writeable = h.config["a"]
+        new_h = deepcopy(h)
+        assert new_h == h
+        assert new_h.config["a"] is not h.config["a"]
+        assert new_h.not_writeable is new_h.config["a"]
+
+
+class _ConfiguredPickleTarget(config.Configured):
+    @property
+    def writeable_attrs(self):
+        return {"my_attr", "my_cfg"}
+
+    def __init__(self, a, b=2, **kwargs):
+        super().__init__(a=a, b=b, **kwargs)
+        self.my_attr = 100
+        self.my_cfg = config.Config(dict(sr=pd.Series([1, 2, 3])))
+
 
 # ############# decorators.py ############# #
+
+
+class _CachedMethodPickleTarget:
+    def __init__(self, base):
+        self.base = base
+        self.calls = 0
+
+    @decorators.cached_method
+    def compute(self, x):
+        self.calls += 1
+        return self.base + x
 
 
 class TestDecorators:
@@ -1482,6 +1618,29 @@ class TestDecorators:
         assert compare(call(g3.cache_me), cached_number3)
         vbt.settings.caching.reset()
 
+    def test_cached_method_pickle(self):
+        prev_enabled = vbt.settings.caching["enabled"]
+        vbt.settings.caching["enabled"] = True
+        try:
+            obj = _CachedMethodPickleTarget(10)
+            assert obj.compute(5) == 15
+            assert obj.compute(5) == 15
+            assert obj.calls == 1
+
+            for serializer in (pickle, dill):
+                restored = serializer.loads(serializer.dumps(obj))
+                restored_again = serializer.loads(serializer.dumps(restored))
+                assert restored_again.compute(5) == 15
+                assert restored_again.compute(5) == 15
+                assert restored_again.calls == 2
+
+            copied = deepcopy(obj)
+            assert copied.compute(5) == 15
+            assert copied.compute(5) == 15
+            assert copied.calls == 2
+        finally:
+            vbt.settings.caching["enabled"] = prev_enabled
+
 
 # ############# attr_.py ############# #
 
@@ -1762,6 +1921,40 @@ class TestChecks:
         )
         assert not checks.is_deep_equal(
             {"sr": sr, "arr": arr, "records_arr": records_arr}, {"sr": sr, "arr": arr, "records_arr": records_arr2}
+        )
+        assert checks.is_deep_equal([], [])
+        assert not checks.is_deep_equal([1, 2], [1, 2, 3])
+        assert not checks.is_deep_equal([1, 2, 3], [1, 2])
+        assert not checks.is_deep_equal([], [1])
+        assert not checks.is_deep_equal([1], [])
+        assert checks.is_deep_equal((), ())
+        assert not checks.is_deep_equal((1, 2), (1, 2, 3))
+        assert not checks.is_deep_equal((1, 2, 3), (1, 2))
+        assert not checks.is_deep_equal((), (1,))
+        assert checks.is_deep_equal({}, {})
+        assert not checks.is_deep_equal({"a": 1}, {"a": 1, "b": 2})
+        assert not checks.is_deep_equal({"a": 1, "b": 2}, {"a": 1})
+        assert not checks.is_deep_equal({}, {"a": 1})
+        assert not checks.is_deep_equal({"a": 1}, {})
+        dd1 = defaultdict(int, {"a": 0})
+        dd2 = defaultdict(int, {"b": 0})
+        assert not checks.is_deep_equal(dd1, dd2)
+        assert "a" not in dd2
+        assert not (config.Config({"a": 1}) == config.Config({"a": 1, "b": 2}))
+        assert not (config.Config({"a": 1, "b": 2}) == config.Config({"a": 1}))
+        assert config.Configured(a=1, b=[1, 2]) == config.Configured(a=1, b=[1, 2])
+        assert not (config.Configured(a=1) == config.Configured(a=1, b=2))
+        assert not (config.Configured(a=1, b=2) == config.Configured(a=1))
+        assert not (config.Configured(a=1, b=[1, 2]) == config.Configured(a=1, b=[1, 2, 3]))
+        assert checks.is_deep_equal([arr3], [arr4])
+        assert not checks.is_deep_equal([arr3], [arr4], check_exact=True)
+        assert checks.is_deep_equal((arr3,), (arr4,))
+        assert not checks.is_deep_equal((arr3,), (arr4,), check_exact=True)
+        assert checks.is_deep_equal({"arr": arr3}, {"arr": arr4})
+        assert not checks.is_deep_equal({"arr": arr3}, {"arr": arr4}, check_exact=True)
+        assert checks.is_deep_equal({"nested": [sr3, (records_arr3,)]}, {"nested": [sr4, (records_arr4,)]})
+        assert not checks.is_deep_equal(
+            {"nested": [sr3, (records_arr3,)]}, {"nested": [sr4, (records_arr4,)]}, check_exact=True
         )
 
         assert checks.is_deep_equal(0, 0)
@@ -2174,6 +2367,32 @@ class TestArray:
         np.testing.assert_array_equal(array_.get_ranges_arr(0, [1, 2, 3]), np.array([0, 0, 1, 0, 1, 2]))
         np.testing.assert_array_equal(array_.get_ranges_arr([0, 1, 2], 3), np.array([0, 1, 2, 1, 2, 2]))
         np.testing.assert_array_equal(array_.get_ranges_arr([0, 3], [3, 6]), np.array([0, 1, 2, 3, 4, 5]))
+        # Empty ranges at start, middle, end, or broadcasted
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 10, 5], [2, 10, 7]), np.array([0, 1, 5, 6]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([10, 5], [10, 7]), np.array([5, 6]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 5], [2, 5]), np.array([0, 1]))
+        np.testing.assert_array_equal(
+            array_.get_ranges_arr([10, 0, 10, 20, 5, 8], [10, 2, 10, 20, 7, 8]),
+            np.array([0, 1, 5, 6]),
+        )
+        np.testing.assert_array_equal(array_.get_ranges_arr(0, [0, 1, 2]), np.array([0, 0, 1]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([0, 1, 2], 2), np.array([0, 1, 1]))
+        np.testing.assert_array_equal(array_.get_ranges_arr([-5, 0, -2], [-3, 0, 0]), np.array([-5, -4, -2, -1]))
+        # Non-positive (reversed) ranges
+        np.testing.assert_array_equal(array_.get_ranges_arr([5, 0, 7], [3, 2, 4]), np.array([0, 1]))
+        # All-empty or zero-length inputs
+        for starts, ends in [
+            (5, 5),
+            (5, 2),
+            ([5, 5], [5, 5]),
+            ([5, 4], [2, 1]),
+            ([], []),
+            ([], 3),
+            (0, []),
+        ]:
+            res = array_.get_ranges_arr(starts, ends)
+            np.testing.assert_array_equal(res, np.empty(0, dtype=int))
+            assert res.dtype == np.dtype(int)
 
     def test_uniform_summing_to_one_nb(self):
         @njit
@@ -2199,6 +2418,16 @@ class TestArray:
             ),
         )
         assert np.sum(array_.uniform_summing_to_one_nb(10)) == 1
+        res_empty = array_.uniform_summing_to_one_nb(0)
+        assert res_empty.dtype == np.float64
+        np.testing.assert_array_equal(res_empty, np.empty(0, dtype=np.float64))
+        res_one = array_.uniform_summing_to_one_nb(1)
+        assert res_one.dtype == np.float64
+        np.testing.assert_array_equal(res_one, np.array([1.0], dtype=np.float64))
+        with pytest.raises(ValueError, match="n must be non-negative"):
+            array_.uniform_summing_to_one_nb(-1)
+        with pytest.raises(ValueError, match="n must be non-negative"):
+            array_.uniform_summing_to_one_nb(-5)
 
     def test_renormalize(self):
         assert array_.renormalize(0, (0, 10), (0, 1)) == 0
@@ -2491,6 +2720,22 @@ class TestDatetime:
             _time(12, 0, 0, tzinfo=datetime_.get_local_tz()), _timezone(_timedelta(hours=2))
         )
 
+        ny_tz = pytz.timezone("America/New_York")
+        res_ny = datetime_.naive_to_tzaware_time(_time(12, 0, 0), ny_tz)
+        expected_ny = datetime_.convert_tzaware_time(_time(12, 0, 0, tzinfo=datetime_.get_local_tz()), ny_tz)
+        assert res_ny == expected_ny
+        assert res_ny.tzinfo == expected_ny.tzinfo
+        assert res_ny.tzinfo != ny_tz
+        today = _datetime.today()
+        assert _datetime.combine(today, res_ny).utcoffset() == _datetime.combine(today, expected_ny).utcoffset()
+        assert _datetime.combine(today, res_ny).tzname() in ("EST", "EDT")
+
+        res_none = datetime_.naive_to_tzaware_time(_time(12, 0, 0), None)
+        expected_none = datetime_.convert_tzaware_time(_time(12, 0, 0, tzinfo=datetime_.get_local_tz()), None)
+        assert res_none.tzinfo is not None
+        assert res_none == expected_none
+        assert res_none.tzinfo == datetime_.get_local_tz()
+
     def test_convert_naive_time(self):
         assert datetime_.convert_naive_time(
             _time(12, 0, 0), _timezone(_timedelta(hours=2))
@@ -2731,6 +2976,73 @@ class TestScheduleManager:
         assert job.at_time == _time(0, 0, 17)
         assert job.start_day is None
 
+    def test_every_timedelta(self):
+        manager = schedule_.ScheduleManager()
+
+        job = manager.every(_timedelta(seconds=5)).do(lambda: None)
+        assert job.interval == 5
+        assert isinstance(job.interval, int)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(milliseconds=500)).do(lambda: None)
+        assert job.interval == pytest.approx(0.5)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(minutes=2)).do(lambda: None)
+        assert job.interval == 120
+        assert isinstance(job.interval, int)
+        assert job.unit == "seconds"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(minutes=2), "minutes").do(lambda: None)
+        assert job.interval == 2
+        assert isinstance(job.interval, int)
+        assert job.unit == "minutes"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(seconds=90), "minutes").do(lambda: None)
+        assert job.interval == pytest.approx(1.5)
+        assert job.unit == "minutes"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(days=2), "10:30").do(lambda: None)
+        assert job.interval == 2
+        assert isinstance(job.interval, int)
+        assert job.unit == "days"
+        assert job.at_time == _time(10, 30)
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(weeks=1), "monday").do(lambda: None)
+        assert job.interval == 1
+        assert isinstance(job.interval, int)
+        assert job.unit == "weeks"
+        assert job.start_day == "monday"
+        assert job.next_run is not None
+
+        job = manager.every(_timedelta(seconds=5), to=10).do(lambda: None)
+        assert job.interval == 5
+        assert job.latest == 10
+        assert job.next_run is not None
+
+        with pytest.raises(ValueError, match="positive"):
+            manager.every(_timedelta(0))
+        with pytest.raises(ValueError, match="positive"):
+            manager.every(_timedelta(seconds=-5))
+
+    def test_every_tags(self):
+        manager = schedule_.ScheduleManager()
+
+        assert manager.every(1, "second", tags=["t1", "t2"]).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags=("t1", "t2")).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags={"t1", "t2"}).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags=(t for t in ["t1", "t2"])).do(lambda: None).tags == {"t1", "t2"}
+        assert manager.every(1, "second", tags="t1").do(lambda: None).tags == {"t1"}
+        assert manager.every(1, "second", tags=b"t1").do(lambda: None).tags == {b"t1"}
+        assert manager.every(1, "second", tags=42).do(lambda: None).tags == {42}
+        assert manager.every(1, "second", tags=[]).do(lambda: None).tags == set()
+
     def test_start(self):
         kwargs = dict(call_count=0)
 
@@ -2804,3 +3116,21 @@ class TestTemplate:
         Tup = namedtuple("Tup", ["a"])
         tup = Tup(template.Rep("hello"))
         assert template.deep_substitute(tup, {"hello": 100}) == Tup(100)
+
+
+# ############# docs.py ############# #
+
+
+class TestDocs:
+    def test_prepare_for_doc_dtype(self):
+        assert docs.prepare_for_doc(np.dtype("float64")) == "float64"
+        assert docs.prepare_for_doc(np.dtype("int64")) == "int64"
+        subarray_dt = np.dtype("(2,3)float64")
+        assert docs.prepare_for_doc(subarray_dt) == str(subarray_dt)
+        assert docs.prepare_for_doc({"dtype": np.dtype("float64")}) == {"dtype": "float64"}
+        assert docs.to_doc(np.dtype("float64")) == '"float64"'
+
+        structured_dt = np.dtype([("a", np.int64), ("b", np.float64)])
+        assert docs.prepare_for_doc(structured_dt) == {"a": "int64", "b": "float64"}
+        assert docs.to_doc(structured_dt) == '{\n    "a": "int64",\n    "b": "float64"\n}'
+        assert docs.prepare_for_doc(np.dtype([])) == {}

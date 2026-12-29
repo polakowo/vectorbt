@@ -884,6 +884,103 @@ class TestFactory:
             target,
         )
 
+    def test_partial_in_outputs(self):
+        F = vbt.IndicatorFactory(
+            input_names=["ts"],
+            param_names=["p"],
+            output_names=["out"],
+            in_output_names=["in_out1", "in_out2", "in_out3"],
+        )
+        in_output_settings = {
+            "in_out1": {"dtype": np.int64},
+            "in_out2": {"dtype": np.float64},
+            "in_out3": {"dtype": np.int32},
+        }
+
+        def apply_func_mid_none(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:, 0] = p
+            in_out2[:] = p + 0.5
+            in_out3[:, 0] = p * 2
+            return ts * p
+
+        @njit
+        def apply_func_mid_none_nb(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:, 0] = p
+            in_out2[:] = p + 0.5
+            in_out3[:, 0] = p * 2
+            return ts * p
+
+        def apply_func_edges_none(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:] = p
+            in_out2[:, 0] = p + 0.5
+            in_out3[:] = p * 2
+            return ts * p
+
+        @njit
+        def apply_func_edges_none_nb(ts, in_out1, in_out2, in_out3, p):
+            in_out1[:] = p
+            in_out2[:, 0] = p + 0.5
+            in_out3[:] = p * 2
+            return ts * p
+
+        cols = pd.MultiIndex.from_tuples(
+            [(0, "a"), (0, "b"), (0, "c"), (1, "a"), (1, "b"), (1, "c")], names=["custom_p", None]
+        )
+        target_io1_provided = pd.DataFrame(
+            np.tile([0, -1, -1, 1, -1, -1], (5, 1)).astype(np.int64), index=ts.index, columns=cols
+        )
+        target_io2_omitted = pd.DataFrame(
+            np.tile([0.5, 0.5, 0.5, 1.5, 1.5, 1.5], (5, 1)).astype(np.float64), index=ts.index, columns=cols
+        )
+        target_io3_provided = pd.DataFrame(
+            np.tile([0, -3, -3, 2, -3, -3], (5, 1)).astype(np.int32), index=ts.index, columns=cols
+        )
+        for ind in [
+            F.from_apply_func(apply_func_mid_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_mid_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1], in_out1=np.int64(-1), in_out2=None, in_out3=np.int32(-3))
+            pd.testing.assert_frame_equal(res.in_out1, target_io1_provided)
+            pd.testing.assert_frame_equal(res.in_out2, target_io2_omitted)
+            pd.testing.assert_frame_equal(res.in_out3, target_io3_provided)
+
+        target_io1_omitted = pd.DataFrame(
+            np.tile([0, 0, 0, 1, 1, 1], (5, 1)).astype(np.int64), index=ts.index, columns=cols
+        )
+        target_io2_provided = pd.DataFrame(
+            np.tile([0.5, -2.0, -2.0, 1.5, -2.0, -2.0], (5, 1)).astype(np.float64), index=ts.index, columns=cols
+        )
+        target_io3_omitted = pd.DataFrame(
+            np.tile([0, 0, 0, 2, 2, 2], (5, 1)).astype(np.int32), index=ts.index, columns=cols
+        )
+        for ind in [
+            F.from_apply_func(apply_func_edges_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_edges_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1], in_out1=None, in_out2=np.full(ts.shape, -2.0, dtype=np.float64), in_out3=None)
+            pd.testing.assert_frame_equal(res.in_out1, target_io1_omitted)
+            pd.testing.assert_frame_equal(res.in_out2, target_io2_provided)
+            pd.testing.assert_frame_equal(res.in_out3, target_io3_omitted)
+
+        per_col_cols = pd.MultiIndex.from_tuples([(0, "a"), (1, "b"), (2, "c")], names=["custom_p", None])
+        for ind in [
+            F.from_apply_func(apply_func_edges_none, in_output_settings=in_output_settings),
+            F.from_apply_func(apply_func_edges_none_nb, numba_loop=True, in_output_settings=in_output_settings),
+        ]:
+            res = ind.run(ts, [0, 1, 2], in_out1=None, in_out2=-2.0, in_out3=None, per_column=True)
+            pd.testing.assert_frame_equal(
+                res.in_out1,
+                pd.DataFrame(np.tile([0, 1, 2], (5, 1)).astype(np.int64), index=ts.index, columns=per_col_cols),
+            )
+            pd.testing.assert_frame_equal(
+                res.in_out2,
+                pd.DataFrame(np.tile([0.5, 1.5, 2.5], (5, 1)).astype(np.float64), index=ts.index, columns=per_col_cols),
+            )
+            pd.testing.assert_frame_equal(
+                res.in_out3,
+                pd.DataFrame(np.tile([0, 2, 4], (5, 1)).astype(np.int32), index=ts.index, columns=per_col_cols),
+            )
+
     def test_no_outputs(self):
         F = vbt.IndicatorFactory(param_names=["p"], in_output_names=["in_out"])
 
@@ -1298,6 +1395,58 @@ class TestFactory:
         pd.testing.assert_frame_equal(ind3.out, ind3_2.out)
         pd.testing.assert_frame_equal(ind4.out, ind4_2.out)
 
+    def test_run_combs_hide_default(self):
+        # Built-in indicator with default param (ewm=False)
+        ma1_exp = vbt.MA.run(ts, [2, 2, 3], False, short_name="ma_1", hide_default=False)
+        ma2_exp = vbt.MA.run(ts, [3, 4, 4], False, short_name="ma_2", hide_default=False)
+        for run_unique in (True, False):
+            ma1, ma2 = vbt.MA.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=run_unique)
+            assert ma1.ma.columns.names == ["ma_1_window", "ma_1_ewm", None]
+            assert ma2.ma.columns.names == ["ma_2_window", "ma_2_ewm", None]
+            pd.testing.assert_frame_equal(ma1.ma, ma1_exp.ma)
+            pd.testing.assert_frame_equal(ma2.ma, ma2_exp.ma)
+
+        # Custom indicator with default param: call-level and factory-level hide_default
+        F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
+        ind_cls_hide = F.from_apply_func(lambda ts, p1, p2: ts * p1 * p2, p2=10)
+        ind_cls_show = F.from_apply_func(lambda ts, p1, p2: ts * p1 * p2, p2=10, hide_default=False)
+        exp1 = ind_cls_hide.run(ts, [2, 2, 3], 10, short_name="custom_1", hide_default=False)
+        exp2 = ind_cls_hide.run(ts, [3, 4, 4], 10, short_name="custom_2", hide_default=False)
+        for ind1, ind2 in (
+            ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=True),
+            ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=False, run_unique=False),
+            ind_cls_show.run_combs(ts, [2, 3, 4], run_unique=True),
+        ):
+            assert ind1.out.columns.names == ["custom_1_p1", "custom_1_p2", None]
+            assert ind2.out.columns.names == ["custom_2_p1", "custom_2_p2", None]
+            pd.testing.assert_frame_equal(ind1.out, exp1.out)
+            pd.testing.assert_frame_equal(ind2.out, exp2.out)
+
+        ind1_hidden, ind2_hidden = ind_cls_hide.run_combs(ts, [2, 3, 4], hide_default=True)
+        assert ind1_hidden.out.columns.names == ["custom_1_p1", None]
+        assert ind2_hidden.out.columns.names == ["custom_2_p1", None]
+
+        # Caller and factory hide_params sequences must not be mutated
+        F3 = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2", "p3"], output_names=["out"])
+        factory_hide = ["p2"]
+        ind3_cls = F3.from_apply_func(lambda ts, p1, p2, p3: ts * p1 * p2 * p3, p3=10, hide_params=factory_hide)
+
+        caller_hide = ["p2"]
+        i1, i2 = ind3_cls.run_combs(ts, [2, 3, 4], 5, hide_params=caller_hide)
+        assert caller_hide == ["p2"]
+        assert i1.out.columns.names == ["custom_1_p1", None]
+        assert i2.out.columns.names == ["custom_2_p1", None]
+
+        i1_tup, i2_tup = ind3_cls.run_combs(ts, [2, 3, 4], 5, hide_params=("p2",))
+        assert i1_tup.out.columns.names == ["custom_1_p1", None]
+        assert i2_tup.out.columns.names == ["custom_2_p1", None]
+
+        i1_def, i2_def = ind3_cls.run_combs(ts, [2, 3, 4], 5)
+        assert factory_hide == ["p2"]
+        assert i1_def.out.columns.names == ["custom_1_p1", None]
+        assert i2_def.out.columns.names == ["custom_2_p1", None]
+        assert ind3_cls.run(ts, [2, 3], 5, 10).out.columns.names == ["custom_p1", "custom_p3", None]
+
     def test_wrapper(self):
         F = vbt.IndicatorFactory(input_names=["ts"], param_names=["p1", "p2"], output_names=["out"])
 
@@ -1456,6 +1605,30 @@ class TestFactory:
         assert obj.level_names == ("custom_p1", "custom_p2")
         assert obj.p1_list == [0, 1]
         assert obj.p2_list == [2, 2]
+
+    def test_short_name(self):
+        ma_default = vbt.MA.run(ts["a"], window=2)
+        assert ma_default.short_name == "ma"
+        assert ma_default.level_names == ("ma_window", "ma_ewm")
+
+        ma_fast = vbt.MA.run(ts["a"], window=2, short_name="fast")
+        assert ma_fast.short_name == "fast"
+        assert ma_fast.level_names == ("fast_window", "fast_ewm")
+
+        for run_unique in (False, True):
+            fast, slow = vbt.MA.run_combs(
+                ts["a"], window=[2, 3], short_names=["fast", "slow"], run_unique=run_unique
+            )
+            assert fast.short_name == "fast"
+            assert slow.short_name == "slow"
+            assert fast.level_names == ("fast_window", "fast_ewm")
+            assert slow.level_names == ("slow_window", "slow_ewm")
+
+            ma1, ma2 = vbt.MA.run_combs(ts["a"], window=[2, 3], run_unique=run_unique)
+            assert ma1.short_name == "ma_1"
+            assert ma2.short_name == "ma_2"
+            assert ma1.level_names == ("ma_1_window", "ma_1_ewm")
+            assert ma2.level_names == ("ma_2_window", "ma_2_ewm")
 
     @pytest.mark.parametrize("test_attr", ["ts1", "ts2", "o1", "o2", "in_o1", "in_o2", "co1", "co2"])
     def test_indexing(self, test_attr):
@@ -1854,6 +2027,8 @@ class TestFactory:
         expected_attrs.extend(
             [
                 "__class__",
+                "__copy__",
+                "__deepcopy__",
                 "__delattr__",
                 "__dict__",
                 "__dir__",
