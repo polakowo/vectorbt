@@ -3683,3 +3683,111 @@ raise SystemExit(pytest.main(sys.argv[1:]))
         actual = vbt.indicators.nb.obv_custom_nb(close, volume)
         np.testing.assert_array_equal(actual[:, 0], [1, 0, 1])
         assert actual.dtype == np.dtype(np.int64)
+
+    def test_dispatch_negative_int_fallback(self):
+        close = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
+        high = close + 1.0
+        low = close - 0.5
+        ind_dispatch = vbt.indicators.dispatch
+
+        np.testing.assert_allclose(
+            ind_dispatch.ma(close, -1, False, engine="auto"),
+            ind_dispatch.ma(close, -1, False, engine="numba"),
+            equal_nan=True,
+        )
+        np.testing.assert_allclose(
+            ind_dispatch.mstd(close, 2, False, ddof=-1, engine="auto"),
+            ind_dispatch.mstd(close, 2, False, ddof=-1, engine="numba"),
+            equal_nan=True,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.MA.run(close, [2, -1], engine="auto").ma,
+            vbt.MA.run(close, [2, -1], engine="numba").ma,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.MSTD.run(close, [2, 3], ddof=-1, engine="auto").mstd,
+            vbt.MSTD.run(close, [2, 3], ddof=-1, engine="numba").mstd,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.BBANDS.run(close, [2, 3], ddof=-1, engine="auto").upper,
+            vbt.BBANDS.run(close, [2, 3], ddof=-1, engine="numba").upper,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.RSI.run(close, [2, -1], engine="auto").rsi,
+            vbt.RSI.run(close, [2, -1], engine="numba").rsi,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.STOCH.run(high, low, close, k_window=[2, -1], d_window=[2, -1], engine="auto").percent_d,
+            vbt.STOCH.run(high, low, close, k_window=[2, -1], d_window=[2, -1], engine="numba").percent_d,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.MACD.run(
+                close,
+                fast_window=[2, -1],
+                slow_window=[3, -1],
+                signal_window=[2, -1],
+                engine="auto",
+            ).signal,
+            vbt.MACD.run(
+                close,
+                fast_window=[2, -1],
+                slow_window=[3, -1],
+                signal_window=[2, -1],
+                engine="numba",
+            ).signal,
+        )
+        pd.testing.assert_frame_equal(
+            vbt.ATR.run(high, low, close, [2, -1], ewm=False, engine="auto").atr,
+            vbt.ATR.run(high, low, close, [2, -1], ewm=False, engine="numba").atr,
+        )
+
+    @pytest.mark.skipif(
+        not vbt._engine.is_rust_available(),
+        reason="vectorbt-rust is not installed or version-compatible",
+    )
+    def test_dispatch_negative_int_rust_raises(self):
+        close = np.array([[1.0], [2.0], [3.0], [4.0], [5.0]])
+        high = close + 1.0
+        low = close - 0.5
+        ind_dispatch = vbt.indicators.dispatch
+
+        ma_c = ind_dispatch.ma_cache(close, [2], [False], False, engine="numba")
+        mstd_c = ind_dispatch.mstd_cache(close, [2], [False], False, 0, engine="numba")
+        bb_ma_c, bb_mstd_c = ind_dispatch.bb_cache(close, [2], [False], [2.0], False, 0, engine="numba")
+        rsi_c = ind_dispatch.rsi_cache(close, [2], [False], False, engine="numba")
+        stoch_c = ind_dispatch.stoch_cache(high, low, close, [2], [2], [False], False, engine="numba")
+        macd_c = ind_dispatch.macd_cache(close, [2], [3], [2], [False], [False], False, engine="numba")
+        atr_tr, atr_c = ind_dispatch.atr_cache(high, low, close, [2], [False], False, engine="numba")
+
+        cases = [
+            lambda: ind_dispatch.ma(close, -1, False, engine="rust"),
+            lambda: ind_dispatch.mstd(close, -1, False, engine="rust"),
+            lambda: ind_dispatch.mstd(close, 2, False, ddof=-1, engine="rust"),
+            lambda: ind_dispatch.ma_cache(close, [-1], [False], False, engine="rust"),
+            lambda: ind_dispatch.ma_apply(close, -1, False, False, ma_c, engine="rust"),
+            lambda: ind_dispatch.mstd_cache(close, [-1], [False], False, 0, engine="rust"),
+            lambda: ind_dispatch.mstd_cache(close, [2], [False], False, -1, engine="rust"),
+            lambda: ind_dispatch.mstd_apply(close, -1, False, False, 0, mstd_c, engine="rust"),
+            lambda: ind_dispatch.mstd_apply(close, 2, False, False, -1, mstd_c, engine="rust"),
+            lambda: ind_dispatch.bb_cache(close, [-1], [False], [2.0], False, 0, engine="rust"),
+            lambda: ind_dispatch.bb_cache(close, [2], [False], [2.0], False, -1, engine="rust"),
+            lambda: ind_dispatch.bb_apply(close, -1, False, 2.0, False, 0, bb_ma_c, bb_mstd_c, engine="rust"),
+            lambda: ind_dispatch.bb_apply(close, 2, False, 2.0, False, -1, bb_ma_c, bb_mstd_c, engine="rust"),
+            lambda: ind_dispatch.rsi_cache(close, [-1], [False], False, engine="rust"),
+            lambda: ind_dispatch.rsi_apply(close, -1, False, False, rsi_c, engine="rust"),
+            lambda: ind_dispatch.stoch_cache(high, low, close, [-1], [2], [False], False, engine="rust"),
+            lambda: ind_dispatch.stoch_cache(high, low, close, [2], [-1], [False], False, engine="rust"),
+            lambda: ind_dispatch.stoch_apply(high, low, close, -1, 2, False, False, stoch_c, engine="rust"),
+            lambda: ind_dispatch.stoch_apply(high, low, close, 2, -1, False, False, stoch_c, engine="rust"),
+            lambda: ind_dispatch.macd_cache(close, [-1], [3], [2], [False], [False], False, engine="rust"),
+            lambda: ind_dispatch.macd_cache(close, [2], [-1], [2], [False], [False], False, engine="rust"),
+            lambda: ind_dispatch.macd_cache(close, [2], [3], [-1], [False], [False], False, engine="rust"),
+            lambda: ind_dispatch.macd_apply(close, -1, 3, 2, False, False, False, macd_c, engine="rust"),
+            lambda: ind_dispatch.macd_apply(close, 2, -1, 2, False, False, False, macd_c, engine="rust"),
+            lambda: ind_dispatch.macd_apply(close, 2, 3, -1, False, False, False, macd_c, engine="rust"),
+            lambda: ind_dispatch.atr_cache(high, low, close, [-1], [False], False, engine="rust"),
+            lambda: ind_dispatch.atr_apply(high, low, close, -1, False, False, atr_tr, atr_c, engine="rust"),
+        ]
+        for call in cases:
+            with pytest.raises(ValueError, match="non-negative"):
+                call()

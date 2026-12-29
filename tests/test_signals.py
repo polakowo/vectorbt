@@ -4385,3 +4385,227 @@ class TestGenerators:
                 ),
             ),
         )
+
+    def test_dispatch_negative_int_fallback(self):
+        sig_dispatch = vbt.signals.dispatch
+        entries = np.array([[True], [False], [False], [False], [False]])
+        no_entries = np.zeros((5, 1), dtype=bool)
+        ts = np.array([[10.0], [9.0], [8.0], [7.0], [6.0]])
+        stop = np.array([[0.1]])
+        trailing = np.array([[False]])
+
+        np.testing.assert_array_equal(
+            sig_dispatch.generate_stop_ex(entries, ts, stop, trailing, -1, True, False, True, True, engine="auto"),
+            sig_dispatch.generate_stop_ex(entries, ts, stop, trailing, -1, True, False, True, True, engine="numba"),
+        )
+        en_auto, ex_auto = sig_dispatch.generate_stop_enex(
+            entries, ts, stop, trailing, -1, 1, True, True, engine="auto"
+        )
+        en_nb, ex_nb = sig_dispatch.generate_stop_enex(entries, ts, stop, trailing, -1, 1, True, True, engine="numba")
+        np.testing.assert_array_equal(en_auto, en_nb)
+        np.testing.assert_array_equal(ex_auto, ex_nb)
+
+        sp_auto = np.full(no_entries.shape, np.nan)
+        st_auto = np.full(no_entries.shape, -1, dtype=np.int64)
+        sp_nb = np.full(no_entries.shape, np.nan)
+        st_nb = np.full(no_entries.shape, -1, dtype=np.int64)
+        np.testing.assert_array_equal(
+            sig_dispatch.generate_ohlc_stop_ex(
+                no_entries,
+                ts,
+                ts,
+                ts,
+                ts,
+                sp_auto,
+                st_auto,
+                stop,
+                trailing,
+                np.array([[np.nan]]),
+                trailing,
+                True,
+                -1,
+                True,
+                False,
+                True,
+                True,
+                engine="auto",
+            ),
+            sig_dispatch.generate_ohlc_stop_ex(
+                no_entries,
+                ts,
+                ts,
+                ts,
+                ts,
+                sp_nb,
+                st_nb,
+                stop,
+                trailing,
+                np.array([[np.nan]]),
+                trailing,
+                True,
+                -1,
+                True,
+                False,
+                True,
+                True,
+                engine="numba",
+            ),
+        )
+        en_oa, ex_oa = sig_dispatch.generate_ohlc_stop_enex(
+            no_entries,
+            ts,
+            ts,
+            ts,
+            ts,
+            sp_auto.copy(),
+            st_auto.copy(),
+            stop,
+            trailing,
+            np.array([[np.nan]]),
+            trailing,
+            True,
+            -1,
+            1,
+            True,
+            True,
+            engine="auto",
+        )
+        en_on, ex_on = sig_dispatch.generate_ohlc_stop_enex(
+            no_entries,
+            ts,
+            ts,
+            ts,
+            ts,
+            sp_nb.copy(),
+            st_nb.copy(),
+            stop,
+            trailing,
+            np.array([[np.nan]]),
+            trailing,
+            True,
+            -1,
+            1,
+            True,
+            True,
+            engine="numba",
+        )
+        np.testing.assert_array_equal(en_oa, en_on)
+        np.testing.assert_array_equal(ex_oa, ex_on)
+
+    @pytest.mark.skipif(
+        not vbt._engine.is_rust_available(),
+        reason="vectorbt-rust is not installed or version-compatible",
+    )
+    def test_dispatch_negative_int_rust_raises(self):
+        sig_dispatch = vbt.signals.dispatch
+        entries = np.array([[True], [False], [False], [False], [False]])
+        ts = np.array([[10.0], [9.0], [8.0], [7.0], [6.0]])
+        sp_out = np.full(entries.shape, np.nan)
+        st_out = np.full(entries.shape, -1, dtype=np.int64)
+        prob = np.array(0.5)
+        stop = np.array(0.1)
+        trailing = np.array(False)
+        nan_stop = np.array(np.nan)
+
+        cases = [
+            lambda: sig_dispatch.generate_rand((-1, 1), np.array([1]), engine="rust"),
+            lambda: sig_dispatch.generate_rand((5, 1), np.array([1]), seed=-1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_by_prob((5, 1), prob, False, True, seed=-1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_ex(entries, -1, True, False, engine="rust"),
+            lambda: sig_dispatch.generate_rand_ex(entries, 1, True, False, seed=-1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_ex_by_prob(entries, prob, -1, True, False, True, engine="rust"),
+            lambda: sig_dispatch.generate_rand_ex_by_prob(entries, prob, 1, True, False, True, seed=-1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_enex((5, 1), np.array([1]), -1, 1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_enex((5, 1), np.array([1]), 1, -1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_enex((5, 1), np.array([1]), 1, 1, seed=-1, engine="rust"),
+            lambda: sig_dispatch.generate_rand_enex_by_prob(
+                (5, 1), prob, prob, -1, 1, True, True, True, engine="rust"
+            ),
+            lambda: sig_dispatch.generate_rand_enex_by_prob(
+                (5, 1), prob, prob, 1, -1, True, True, True, engine="rust"
+            ),
+            lambda: sig_dispatch.generate_rand_enex_by_prob(
+                (5, 1), prob, prob, 1, 1, True, True, True, seed=-1, engine="rust"
+            ),
+            lambda: sig_dispatch.generate_stop_ex(
+                entries, ts, stop, trailing, -1, True, False, True, True, engine="rust"
+            ),
+            lambda: sig_dispatch.generate_stop_enex(entries, ts, stop, trailing, -1, 1, True, True, engine="rust"),
+            lambda: sig_dispatch.generate_stop_enex(entries, ts, stop, trailing, 1, -1, True, True, engine="rust"),
+            lambda: sig_dispatch.generate_ohlc_stop_ex(
+                entries,
+                ts,
+                ts,
+                ts,
+                ts,
+                sp_out.copy(),
+                st_out.copy(),
+                stop,
+                trailing,
+                nan_stop,
+                trailing,
+                True,
+                -1,
+                True,
+                False,
+                True,
+                True,
+                engine="rust",
+            ),
+            lambda: sig_dispatch.generate_ohlc_stop_enex(
+                entries,
+                ts,
+                ts,
+                ts,
+                ts,
+                sp_out.copy(),
+                st_out.copy(),
+                stop,
+                trailing,
+                nan_stop,
+                trailing,
+                True,
+                -1,
+                1,
+                True,
+                True,
+                engine="rust",
+            ),
+            lambda: sig_dispatch.generate_ohlc_stop_enex(
+                entries,
+                ts,
+                ts,
+                ts,
+                ts,
+                sp_out.copy(),
+                st_out.copy(),
+                stop,
+                trailing,
+                nan_stop,
+                trailing,
+                True,
+                1,
+                -1,
+                True,
+                True,
+                engine="rust",
+            ),
+            lambda: sig_dispatch.rand_apply((5, 1), np.array([1]), seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_ex_apply(entries, wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_ex_apply(entries, seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_apply((5, 1), np.array([1]), entry_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_apply((5, 1), np.array([1]), exit_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_apply((5, 1), np.array([1]), seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_by_prob_apply((5, 1), prob, True, seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_ex_by_prob_apply(entries, prob, True, wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_ex_by_prob_apply(entries, prob, True, seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_by_prob_apply((5, 1), prob, prob, True, entry_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_by_prob_apply((5, 1), prob, prob, True, exit_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_enex_by_prob_apply((5, 1), prob, prob, True, seed=-1, engine="rust"),
+            lambda: sig_dispatch.rand_chain_by_prob_apply(entries, prob, True, entry_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_chain_by_prob_apply(entries, prob, True, exit_wait=-1, engine="rust"),
+            lambda: sig_dispatch.rand_chain_by_prob_apply(entries, prob, True, seed=-1, engine="rust"),
+        ]
+        for call in cases:
+            with pytest.raises(ValueError, match="non-negative"):
+                call()
