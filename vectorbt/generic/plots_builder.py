@@ -217,7 +217,7 @@ class PlotsBuilderMixin(metaclass=MetaPlotsBuilderMixin):
             tags = reself.plots_defaults["tags"]
         if isinstance(tags, str) and tags == "all":
             tags = None
-        if isinstance(tags, (str, tuple)):
+        if isinstance(tags, str):
             tags = [tags]
 
         # Bring to the same shape
