@@ -853,13 +853,15 @@ def rand_chain_by_prob_apply(
             engine=engine,
         )
     entry_prob = entries.astype(np.float64)
+    # Match `first_choice_nb` in the Numba path, which always selects only the
+    # first entry in each interval regardless of `entry_pick_first`.
     return generate_rand_enex_by_prob(
         entries.shape,
         entry_prob,
         prob,
         entry_wait,
         exit_wait,
-        entry_pick_first,
+        True,
         exit_pick_first,
         flex_2d,
         seed=seed_for_rust(
