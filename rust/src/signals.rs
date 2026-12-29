@@ -174,12 +174,18 @@ pub(crate) fn generate_rand_ex_by_prob<R: Rng + ?Sized>(
                         nrows
                     };
                     if to_i > from_i {
+                        let mut found = false;
                         for idx in from_i..to_i {
                             if rng.random::<f64>() < unsafe { *prob_src.get_unchecked(idx * prob_cols + col) } {
                                 exits[[idx, col]] = true;
                                 last_exit_i = idx as i64;
+                                found = true;
                                 break;
                             }
+                        }
+                        if !found && skip_until_exit && !until_next {
+                            // This entry never exits, so there is no next exit to resume from
+                            break;
                         }
                     }
                 }
@@ -202,12 +208,18 @@ pub(crate) fn generate_rand_ex_by_prob<R: Rng + ?Sized>(
                     nrows
                 };
                 if to_i > from_i {
+                    let mut found = false;
                     for idx in from_i..to_i {
                         if rng.random::<f64>() < prob.get(idx, col) {
                             exits[[idx, col]] = true;
                             last_exit_i = idx as i64;
+                            found = true;
                             break;
                         }
+                    }
+                    if !found && skip_until_exit && !until_next {
+                        // This entry never exits, so there is no next exit to resume from
+                        break;
                     }
                 }
             }
@@ -648,6 +660,9 @@ pub(crate) fn generate_stop_ex(
                         if let Some(idx) = stop_choice_first(from_i, to_i, col, ts, stop, trailing, wait) {
                             exits[[idx, col]] = true;
                             last_exit_i = idx as i64;
+                        } else if skip_until_exit && !until_next {
+                            // This entry never exits, so there is no next exit to resume from
+                            break;
                         }
                     } else {
                         let hits = stop_choice_all(from_i, to_i, col, ts, stop, trailing, wait);
@@ -656,6 +671,9 @@ pub(crate) fn generate_stop_ex(
                                 exits[[idx, col]] = true;
                             }
                             last_exit_i = *hits.last().unwrap() as i64;
+                        } else if skip_until_exit && !until_next {
+                            // This entry never exits, so there is no next exit to resume from
+                            break;
                         }
                     }
                 }
@@ -952,6 +970,10 @@ pub(crate) fn generate_ohlc_stop_ex(
                         pick_first,
                     )?;
                     if hits.is_empty() {
+                        if skip_until_exit && !until_next {
+                            // This entry never exits, so there is no next exit to resume from
+                            break;
+                        }
                         entry_i_opt = next_entry_i;
                         continue;
                     }

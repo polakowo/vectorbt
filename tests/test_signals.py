@@ -1903,6 +1903,34 @@ class TestAccessors:
         ex = e2.vbt.signals.generate_stop_exits(t2, -0.1, until_next=False, pick_first=False, engine="rust")
         pd.testing.assert_series_equal(ex, pd.Series(np.array([False, True, True, True, True, True])))
 
+    @pytest.mark.parametrize("pick_first", [True, False])
+    @pytest.mark.parametrize("test_kind", ["stop", "ohlc"])
+    def test_stop_exits_skip_until_exit_without_exit(self, test_kind, pick_first, test_engine):
+        # The first entry never hits its stop, so the second one must stay ignored
+        entries = pd.Series([True, False, True, False, False, False])
+        price = pd.Series([100.0, 120.0, 130.0, 116.0, 125.0, 140.0])
+        if test_kind == "stop":
+            func, args, kwargs = entries.vbt.signals.generate_stop_exits, (price, -0.1), {}
+        else:
+            func, args, kwargs = entries.vbt.signals.generate_ohlc_stop_exits, (price,), dict(sl_stop=0.1)
+        kwargs.update(pick_first=pick_first, engine=test_engine)
+        exits = func(*args, until_next=False, skip_until_exit=True, **kwargs)
+        new_entries, chain_exits = func(*args, chain=True, **kwargs)
+        np.testing.assert_array_equal(new_entries.values, [True, False, False, False, False, False])
+        assert not chain_exits.any()
+        pd.testing.assert_series_equal(exits, chain_exits)
+
+    @pytest.mark.parametrize("full_prob", [False, True])
+    def test_random_exits_skip_until_exit_without_exit(self, full_prob, test_engine):
+        # Only the first entry may exit: at bar 1 (50%), at bar 2 (25%), or never (25%)
+        entries = pd.DataFrame(np.repeat([[True], [True], [False]], 10000, axis=1))
+        kwargs = dict(until_next=False, skip_until_exit=True, seed=seed, engine=test_engine)
+        if full_prob:
+            exits = entries.vbt.signals.generate_random_exits(prob=np.full(entries.shape, 0.5), **kwargs)
+        else:
+            exits = vbt.RPROBX.run(entries, prob=0.5, **kwargs).exits
+        np.testing.assert_allclose(exits.values.mean(axis=1), [0.0, 0.5, 0.25], atol=0.02)
+
     def test_generate_ohlc_stop_exits(self):
         with pytest.raises(Exception):
             _ = mask.vbt.signals.generate_ohlc_stop_exits(ts, sl_stop=-0.1, engine="numba")
