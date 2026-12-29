@@ -366,10 +366,20 @@ class ReturnsAccessor(GenericAccessor):
 
     def daily(self, engine: tp.Optional[str] = None, **kwargs) -> tp.SeriesFrame:
         """Daily returns."""
-        checks.assert_instance_of(self.wrapper.index, DatetimeIndexes)
+        index = self.wrapper.index
+        checks.assert_instance_of(index, DatetimeIndexes)
 
-        if self.wrapper.freq == pd.Timedelta("1D"):
-            return self.obj
+        day = pd.Timedelta("1D")
+        if self.wrapper.freq == day:
+            if not isinstance(index, pd.DatetimeIndex) or index.tz is None or isinstance(index.freq, pd.offsets.Day):
+                return self.obj
+            # A fixed 24-hour step can skip or repeat a local date across a clock change.
+            local_days = index.tz_localize(None).to_numpy(dtype="datetime64[D]")
+            if np.all(np.diff(local_days) == np.timedelta64(1, "D")):
+                return self.obj
+            # Preserve explicit frequency overrides on irregular calendars.
+            if not np.all(index[1:] - index[:-1] == day):
+                return self.obj
         return self.resample_total_return("1D", engine=engine, **kwargs)
 
     def annual(self, engine: tp.Optional[str] = None, **kwargs) -> tp.SeriesFrame:

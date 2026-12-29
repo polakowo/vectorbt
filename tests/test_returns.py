@@ -234,6 +234,26 @@ class TestAccessors:
         f32 = gap_sr.vbt.returns.resample_total_return("1D", engine=test_engine, wrap_kwargs=dict(dtype=np.float32))
         assert f32.dtype == np.float32
 
+    @pytest.mark.parametrize("start", ["2024-03-09 23:30", "2024-11-02 00:30"])
+    def test_daily_24h_across_dst(self, test_engine, start):
+        index = pd.date_range(start, periods=4, freq="24h", tz="America/New_York")
+        obj = pd.Series([0.1, 0.2, 0.3, 0.4], index=index, name="s")
+        expected = (1 + obj).resample("1D").prod(min_count=1) - 1
+        result = obj.vbt.returns.daily(engine=test_engine)
+        assert result.index.tz == index.tz
+        assert result.index.freq == pd.offsets.Day()
+        pd.testing.assert_series_equal(result, expected)
+
+    def test_daily_24h_one_return_per_local_day(self, test_engine):
+        index = pd.date_range("2024-11-02 16:00", periods=4, freq="24h", tz="America/New_York")
+        obj = pd.Series([0.1, np.nan, 0.3, 0.4], index=index, name="s")
+        pd.testing.assert_series_equal(obj.vbt.returns.daily(engine=test_engine), obj)
+
+    def test_daily_freq_override(self, test_engine):
+        index = pd.bdate_range("2024-11-01", periods=4, tz="America/New_York")
+        obj = pd.Series([0.1, np.nan, 0.3, 0.4], index=index, name="s")
+        pd.testing.assert_series_equal(obj.vbt.returns(freq="1D").daily(engine=test_engine), obj)
+
     def test_resample_total_return_empty_and_zero_col(self, test_engine):
         empty_idx = pd.DatetimeIndex([])
         empty_sr = pd.Series([], index=empty_idx, dtype=float, name="empty")
