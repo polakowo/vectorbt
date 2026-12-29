@@ -818,7 +818,7 @@ class ReturnsAccessor(GenericAccessor):
             risk_free = self.defaults["risk_free"]
         if ddof is None:
             ddof = self.defaults["ddof"]
-        sharpe_ratio = to_1d_array(self.sharpe_ratio(risk_free=risk_free))
+        sharpe_ratio = to_1d_array(self.sharpe_ratio(risk_free=risk_free, ddof=ddof))
         if nb_trials is None:
             nb_trials = self.wrapper.shape_2d[1]
         if var_sharpe is None:
