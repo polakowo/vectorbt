@@ -1009,6 +1009,36 @@ class TestAccessors:
                 dsr,
                 acc.deflated_sharpe_ratio(var_sharpe=np.var(sharpe[:3], ddof=1), nb_trials=4).values[:3],
             )
+
+    def test_deflated_sharpe_ratio_ddof(self):
+        np.random.seed(seed)
+        n = 50
+        arr = np.random.standard_t(4, size=(n, 3)) * 0.01 + 0.001
+        df = pd.DataFrame(arr, index=pd.date_range("2020", periods=n))
+        acc = df.vbt.returns(freq="D", year_freq="365 days")
+        acc_ddof0 = df.vbt.returns(freq="D", year_freq="365 days", defaults={"ddof": 0})
+
+        sharpe = acc.sharpe_ratio(ddof=0).values
+        sr = sharpe / np.sqrt(365)
+        sr0 = approx_exp_max_sharpe(0, np.var(sharpe, ddof=0) / 365, 3)
+        g3 = skew(arr, nan_policy="omit")
+        g4 = kurtosis(arr, fisher=False, nan_policy="omit")
+        expected = norm.cdf((sr - sr0) * np.sqrt(n - 1) / np.sqrt(1 - g3 * sr + (g4 - 1) / 4 * sr**2))
+
+        dsr_arg = acc.deflated_sharpe_ratio(ddof=0)
+        dsr_default = acc_ddof0.deflated_sharpe_ratio()
+        pd.testing.assert_series_equal(dsr_arg, dsr_default)
+        np.testing.assert_allclose(dsr_arg.values, expected)
+
+        pd.testing.assert_series_equal(
+            acc.deflated_sharpe_ratio(ddof=0, var_sharpe=0.5),
+            acc_ddof0.deflated_sharpe_ratio(var_sharpe=0.5),
+        )
+        assert not np.allclose(
+            acc.deflated_sharpe_ratio(ddof=0, var_sharpe=0.5).values,
+            acc.deflated_sharpe_ratio(ddof=1, var_sharpe=0.5).values,
+        )
+
     def test_downside_risk(self):
         assert isclose(rets["a"].vbt.returns.downside_risk(required_return=0.1), 0.0)
         pd.testing.assert_series_equal(
