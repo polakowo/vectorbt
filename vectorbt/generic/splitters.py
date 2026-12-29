@@ -148,6 +148,9 @@ class RangeSplitter(BaseSplitter):
         else:
             index = pd.Index(np.arange(X.shape[0]))
 
+        if n is not None and n < 1:
+            raise ValueError("n must be at least 1")
+
         # Resolve start_idxs and end_idxs
         if start_idxs is None and end_idxs is None:
             if range_len is None and n is None:
@@ -210,6 +213,9 @@ class RollingSplitter(BaseSplitter):
         else:
             index = pd.Index(np.arange(X.shape[0]))
 
+        if n is not None and n < 1:
+            raise ValueError("n must be at least 1")
+
         # Resolve start_idxs and end_idxs
         if window_len is None and n is None:
             raise ValueError("At least n or window_len must be set")
@@ -251,6 +257,9 @@ class ExpandingSplitter(BaseSplitter):
             index = X.index
         else:
             index = pd.Index(np.arange(X.shape[0]))
+
+        if n is not None and n < 1:
+            raise ValueError("n must be at least 1")
 
         # Resolve start_idxs and end_idxs
         start_idxs = np.full(len(index), 0)

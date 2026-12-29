@@ -1786,6 +1786,37 @@ class TestAccessors:
         with pytest.raises(Exception):
             df.vbt.expanding_split(n=10)
 
+    @pytest.mark.parametrize("n", [0, -1])
+    @pytest.mark.parametrize(
+        "splitter_cls, kwargs",
+        [
+            (vbt.generic.RangeSplitter, {}),
+            (vbt.generic.RangeSplitter, dict(range_len=2)),
+            (vbt.generic.RangeSplitter, dict(start_idxs=[0], end_idxs=[2])),
+            (vbt.generic.RollingSplitter, {}),
+            (vbt.generic.RollingSplitter, dict(window_len=2)),
+            (vbt.generic.ExpandingSplitter, {}),
+        ],
+    )
+    def test_splitters_reject_non_positive_n(self, splitter_cls, kwargs, n):
+        with pytest.raises(ValueError, match="n must be at least 1"):
+            list(splitter_cls().split(df["a"], n=n, **kwargs))
+
+    @pytest.mark.parametrize("n", [0, -1])
+    @pytest.mark.parametrize(
+        "method, kwargs",
+        [
+            ("range_split", {}),
+            ("range_split", dict(range_len=2)),
+            ("rolling_split", {}),
+            ("rolling_split", dict(window_len=2)),
+            ("expanding_split", {}),
+        ],
+    )
+    def test_accessor_split_rejects_non_positive_n(self, method, kwargs, n):
+        with pytest.raises(ValueError, match="n must be at least 1"):
+            getattr(df["a"].vbt, method)(n=n, **kwargs)
+
     def test_crossed_above(self):
         sr1 = pd.Series([np.nan, 3, 2, 1, 2, 3, 4])
         sr2 = pd.Series([1, 2, 3, 4, 3, 2, 1])
