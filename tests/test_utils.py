@@ -2394,6 +2394,14 @@ class TestArray:
             np.testing.assert_array_equal(res, np.empty(0, dtype=int))
             assert res.dtype == np.dtype(int)
 
+    def test_get_ranges_arr_narrow_indices(self):
+        starts = np.array([10, 5, 1], dtype=np.uint8)
+        ends = np.array([12, 3, 3], dtype=np.uint8)
+        np.testing.assert_array_equal(array_.get_ranges_arr(starts, ends), [10, 11, 1, 2])
+        np.testing.assert_array_equal(
+            array_.get_ranges_arr(np.int8(-100), np.int8(100)), np.arange(-100, 100)
+        )
+
     def test_uniform_summing_to_one_nb(self):
         @njit
         def set_seed():
