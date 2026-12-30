@@ -51,6 +51,10 @@ def get_ranges_arr(starts: tp.ArrayLike, ends: tp.ArrayLike) -> tp.Array1d:
     if ends_arr.ndim == 0:
         ends_arr = np.array([ends_arr])
     starts_arr, ends_arr = np.broadcast_arrays(starts_arr, ends_arr)
+    # Both range lengths and jumps between ranges can cross the input dtype bounds.
+    if starts_arr.dtype.kind in "iu" and ends_arr.dtype.kind in "iu":
+        starts_arr = starts_arr.astype(np.intp, copy=False)
+        ends_arr = ends_arr.astype(np.intp, copy=False)
     counts = ends_arr - starts_arr
     mask = counts > 0
     if not mask.any():
