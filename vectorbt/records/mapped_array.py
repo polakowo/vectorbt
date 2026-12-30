@@ -461,6 +461,7 @@ class MappedArray(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=Meta
             id_arr = np.arange(len(mapped_arr))
         else:
             id_arr = np.asarray(id_arr)
+            checks.assert_shape_equal(mapped_arr, id_arr, axis=0)
         if idx_arr is not None:
             idx_arr = np.asarray(idx_arr)
             checks.assert_shape_equal(mapped_arr, idx_arr, axis=0)
