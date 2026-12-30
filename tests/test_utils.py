@@ -1728,6 +1728,10 @@ class TestAttr:
         assert attr_.deep_getattr(C(), ["b", ("a",), ("a", (1,), {"y": 1})]) == 2
         assert attr_.deep_getattr(C(), "b.b_prop") == 1
         assert callable(attr_.deep_getattr(C(), "b.a.a", call_last_attr=False))
+        assert callable(attr_.deep_getattr(C(), ["b", ("a",)], call_last_attr=False))
+        assert callable(attr_.deep_getattr(A(), ("a",), call_last_attr=False))
+        assert callable(attr_.deep_getattr(A(), ("a", (1,)), call_last_attr=False))
+        assert callable(attr_.deep_getattr(A(), ("a", (1,), {"y": 1}), call_last_attr=False))
 
 
 # ############# checks.py ############# #

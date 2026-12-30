@@ -71,16 +71,16 @@ def deep_getattr(
         return getattr_func(obj, attr_chain, call_attr=call_last_attr)
     if isinstance(attr_chain, tuple):
         if len(attr_chain) == 1 and isinstance(attr_chain[0], str):
-            return getattr_func(obj, attr_chain[0])
+            return getattr_func(obj, attr_chain[0], call_attr=call_last_attr)
         if len(attr_chain) == 2 and isinstance(attr_chain[0], str) and isinstance(attr_chain[1], tuple):
-            return getattr_func(obj, attr_chain[0], args=attr_chain[1])
+            return getattr_func(obj, attr_chain[0], args=attr_chain[1], call_attr=call_last_attr)
         if (
             len(attr_chain) == 3
             and isinstance(attr_chain[0], str)
             and isinstance(attr_chain[1], tuple)
             and isinstance(attr_chain[2], dict)
         ):
-            return getattr_func(obj, attr_chain[0], args=attr_chain[1], kwargs=attr_chain[2])
+            return getattr_func(obj, attr_chain[0], args=attr_chain[1], kwargs=attr_chain[2], call_attr=call_last_attr)
     result = obj
     for i, attr in enumerate(attr_chain):
         if i < len(attr_chain) - 1:
