@@ -92,6 +92,13 @@ Avg Recovery Duration Ratio                1.0
 Name: a, dtype: object
 ```
 
+For column `a`, the first drawdown peaks at index 1, starts at index 2,
+and recovers at index 3. The recovered range runs from the first underwater
+observation up to, but excluding, the recovery observation. At daily
+frequency its duration is `3 - 2 = 1` day. Measuring from the peak to recovery
+would give `3 - 1 = 2` days. The active range at the end of `a` includes its
+last observed sample and has an observed duration of one day.
+
 By default, the metrics `max_dd`, `avg_dd`, `max_dd_duration`, and `avg_dd_duration` do
 not include active drawdowns. To change that, pass `incl_active=True`:
 
