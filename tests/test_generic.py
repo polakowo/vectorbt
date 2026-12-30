@@ -438,6 +438,20 @@ class TestAccessors:
         pd.testing.assert_series_equal(sr.vbt.rolling_mean(10, engine="numba"), expected, rtol=1e-12)
         np.testing.assert_allclose(vbt.MA.run(sr, 10, engine="numba").ma.values, expected.values, rtol=1e-12)
 
+    def test_rolling_mean_constant_window(self, test_engine):
+        # Prices that move for 30 rows and then stay the same
+        prices = np.random.default_rng(seed).normal(100, 1, (80, 4)).round(2)
+        prices[30:] = prices[30]
+        frame = pd.DataFrame(prices)
+        frame.iloc[50:53, 1] = np.nan
+        got = frame.vbt.rolling_mean(20, minp=5, engine=test_engine)
+        pd.testing.assert_frame_equal(got, frame.rolling(20, min_periods=5).mean())
+        # The mean of equal values is that value, not a neighboring float
+        np.testing.assert_array_equal(got.iloc[49:].values, np.tile(prices[30], (31, 1)))
+        for col in frame.columns:
+            got_sr = frame[col].vbt.rolling_mean(20, minp=5, engine=test_engine)
+            np.testing.assert_array_equal(got_sr.iloc[49:].values, prices[30, col])
+
     @pytest.mark.parametrize("test_window,test_minp,test_ddof", list(product([1, 2, 3, 4, 5], [1, None], [0, 1])))
     def test_rolling_std(self, test_window, test_minp, test_ddof):
         if test_minp is None:
