@@ -497,8 +497,8 @@ def assert_dtype_equal(arg1: tp.ArrayLike, arg2: tp.ArrayLike) -> None:
     if len(dtypes1) == len(dtypes2):
         if (dtypes1 == dtypes2).all():
             return
-    elif len(np.unique(dtypes1)) == 1 and len(np.unique(dtypes2)) == 1:
-        if np.all(np.unique(dtypes1) == np.unique(dtypes2)):
+    elif len(dtypes1) > 0 and len(dtypes2) > 0:
+        if (dtypes1 == dtypes1[0]).all() and (dtypes2 == dtypes1[0]).all():
             return
     raise AssertionError(f"Data types {dtypes1} and {dtypes2} do not match")
 
