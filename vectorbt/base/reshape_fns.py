@@ -782,10 +782,11 @@ def broadcast_to_axis_of(
 def get_multiindex_series(arg: tp.SeriesFrame) -> tp.Series:
     """Get Series with a multi-index.
 
-    If DataFrame has been passed, should at maximum have one row or column."""
+    A DataFrame must have a single row or column.
+    If both axes of a 1x1 DataFrame have a MultiIndex, prefer the columns."""
     checks.assert_instance_of(arg, (pd.Series, pd.DataFrame))
     if checks.is_frame(arg):
-        if arg.shape[0] == 1:
+        if arg.shape[0] == 1 and (arg.shape[1] != 1 or isinstance(arg.columns, pd.MultiIndex)):
             arg = arg.iloc[0, :]
         elif arg.shape[1] == 1:
             arg = arg.iloc[:, 0]
