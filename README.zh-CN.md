@@ -170,6 +170,8 @@ pip install -U "vectorbt[full,rust]"
 
 ## 示例
 
+使用 `vbt.YFData` 的示例需要 `yfinance`。如果只安装了基础包，请先运行 `pip install yfinance`。
+
 ### 从 2014 年起向比特币投资 100 美元
 
 ```python
