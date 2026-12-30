@@ -552,22 +552,23 @@ def _bind_ohlcstx_plot(base_cls: type, entries_attr: str) -> tp.Callable:  # pra
             plot_type = ohlcv_cfg["plot_type"]
         if isinstance(plot_type, str):
             if plot_type.lower() == "ohlc":
-                plot_type = "OHLC"
+                plot_name = "OHLC"
                 plot_obj = go.Ohlc
             elif plot_type.lower() == "candlestick":
-                plot_type = "Candlestick"
+                plot_name = "Candlestick"
                 plot_obj = go.Candlestick
             else:
                 raise ValueError("Plot type can be either 'OHLC' or 'Candlestick'")
         else:
             plot_obj = plot_type
+            plot_name = getattr(plot_type, "__name__", str(plot_type))
         ohlc = plot_obj(
             x=self.wrapper.index,
             open=self.open,
             high=self.high,
             low=self.low,
             close=self.close,
-            name=plot_type,
+            name=plot_name,
             increasing=dict(line=dict(color=plotting_cfg["color_schema"]["increasing"])),
             decreasing=dict(line=dict(color=plotting_cfg["color_schema"]["decreasing"])),
         )
