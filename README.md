@@ -171,6 +171,8 @@ pip install -U "vectorbt[full,rust]"
 
 ## Examples
 
+The examples that use `vbt.YFData` require `yfinance`. If you installed the base package, run `pip install yfinance` first.
+
 ### Invest $100 in Bitcoin since 2014
 
 ```python
