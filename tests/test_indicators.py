@@ -2430,6 +2430,16 @@ class TestBasic:
             frame.columns.names = ["bb_window", "bb_ewm", "bb_alpha"]
             pd.testing.assert_frame_equal(getattr(bands, name), frame)
 
+    def test_BBANDS_constant_price(self, test_engine):
+        # A halted stock: 40 daily moves, then the last price is carried forward
+        returns = np.random.default_rng(42).normal(0, 0.02, (100, 5))
+        close = pd.DataFrame(50 * np.exp(returns.cumsum(axis=0))).round(2)
+        close.iloc[40:] = close.iloc[40].values
+        bands = vbt.BBANDS.run(close, window=20, engine=test_engine)
+        # Once the window holds one price only, the price can't be outside the bands
+        assert not bands.close_above(bands.upper).iloc[60:].values.any()
+        assert not bands.close_below(bands.lower).iloc[60:].values.any()
+
     def test_RSI(self):
         pd.testing.assert_frame_equal(
             vbt.RSI.run(close_ts, window=(2, 3), ewm=(False, True), param_product=True).rsi,

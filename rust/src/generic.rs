@@ -693,6 +693,9 @@ pub(crate) fn rolling_mean_2d_c(a: ArrayView2<'_, f64>, window: usize, minp: usi
     let dst = out.as_slice_mut().expect("owned array must be sliceable");
     let mut sums = vec![0.0f64; ncols];
     let mut counts = vec![0usize; ncols];
+    // The last non-NaN value and how many of the latest non-NaN values are the same.
+    let mut last_vals = vec![f64::NAN; ncols];
+    let mut same_counts = vec![0usize; ncols];
     for row in 0..nrows {
         let row_start = row * ncols;
         for col in 0..ncols {
@@ -700,6 +703,8 @@ pub(crate) fn rolling_mean_2d_c(a: ArrayView2<'_, f64>, window: usize, minp: usi
             if !cur.is_nan() {
                 sums[col] += cur;
                 counts[col] += 1;
+                same_counts[col] = if cur == last_vals[col] { same_counts[col] + 1 } else { 1 };
+                last_vals[col] = cur;
             }
             if row >= window {
                 let old = src[(row - window) * ncols + col];
@@ -709,7 +714,11 @@ pub(crate) fn rolling_mean_2d_c(a: ArrayView2<'_, f64>, window: usize, minp: usi
                 }
             }
             if counts[col] >= minp && counts[col] > 0 {
-                dst[row_start + col] = sums[col] / counts[col] as f64;
+                dst[row_start + col] = if same_counts[col] >= counts[col] {
+                    last_vals[col]
+                } else {
+                    sums[col] / counts[col] as f64
+                };
             }
         }
     }
@@ -1202,11 +1211,16 @@ pub(crate) fn rolling_mean_1d(a: &[f64], window: usize, minp: usize) -> Vec<f64>
     let mut out = vec![f64::NAN; n];
     let mut sum = 0.0f64;
     let mut cnt = 0usize;
+    // The last non-NaN value and how many of the latest non-NaN values are the same.
+    let mut last_val = f64::NAN;
+    let mut same_cnt = 0usize;
     for i in 0..n {
         let cur = a[i];
         if !cur.is_nan() {
             sum += cur;
             cnt += 1;
+            same_cnt = if cur == last_val { same_cnt + 1 } else { 1 };
+            last_val = cur;
         }
         if i >= window {
             let old = a[i - window];
@@ -1216,7 +1230,7 @@ pub(crate) fn rolling_mean_1d(a: &[f64], window: usize, minp: usize) -> Vec<f64>
             }
         }
         if cnt >= minp && cnt > 0 {
-            out[i] = sum / cnt as f64;
+            out[i] = if same_cnt >= cnt { last_val } else { sum / cnt as f64 };
         }
     }
     out

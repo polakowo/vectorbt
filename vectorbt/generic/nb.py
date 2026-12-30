@@ -787,7 +787,10 @@ def rolling_max_nb(a: tp.Array2d, window: int, minp: tp.Optional[int] = None) ->
 def rolling_mean_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None) -> tp.Array1d:
     """Return rolling mean.
 
-    Numba equivalent to `pd.Series(a).rolling(window, min_periods=minp).mean()`."""
+    Numba equivalent to `pd.Series(a).rolling(window, min_periods=minp).mean()`.
+
+    As in pandas, the mean of a window with only one distinct value is that value,
+    without the rounding error of the running sum."""
     if minp is None:
         minp = window
     if minp > window:
@@ -799,11 +802,17 @@ def rolling_mean_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None
     cumsum = 0.0
     nancnt_arr = np.zeros(a.shape, dtype=np.int64)
     nancnt = 0
+    last_val = np.nan
+    same_cnt = 0
     for i in range(a.shape[0]):
         if np.isnan(a[i]):
             nancnt = nancnt + 1
         else:
             cumsum = cumsum + a[i]
+            # Count how many of the latest non-NaN values are the same
+            cur_val = np.float64(a[i])
+            same_cnt = same_cnt + 1 if cur_val == last_val else 1
+            last_val = cur_val
         nancnt_arr[i] = nancnt
         cumsum_arr[i] = cumsum
         if i < window:
@@ -814,6 +823,8 @@ def rolling_mean_1d_nb(a: tp.Array1d, window: int, minp: tp.Optional[int] = None
             window_cumsum = cumsum - cumsum_arr[i - window]
         if window_len < minp:
             out[i] = np.nan
+        elif same_cnt >= window_len:
+            out[i] = last_val
         else:
             out[i] = window_cumsum / window_len
     return out
