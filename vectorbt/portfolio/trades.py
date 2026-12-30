@@ -1452,6 +1452,8 @@ class EntryTrades(Trades):
         """Build `EntryTrades` from `vectorbt.portfolio.orders.Orders`."""
         if close is None:
             close = orders.close
+            if close is None:
+                raise ValueError("Pass close when orders.close is None")
         trade_records_arr = dispatch.get_entry_trades(
             orders.values, to_2d_array(close), orders.col_mapper.col_map, engine=engine
         )
@@ -1489,6 +1491,8 @@ class ExitTrades(Trades):
         """Build `ExitTrades` from `vectorbt.portfolio.orders.Orders`."""
         if close is None:
             close = orders.close
+            if close is None:
+                raise ValueError("Pass close when orders.close is None")
         trade_records_arr = dispatch.get_exit_trades(
             orders.values, to_2d_array(close), orders.col_mapper.col_map, engine=engine
         )
