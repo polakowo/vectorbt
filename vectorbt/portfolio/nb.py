@@ -120,17 +120,20 @@ def buy_nb(
             # How much free cash remains after closing out the short position?
             cover_req_cash = abs(exec_state.position) * adj_price * (1 + fees) + fixed_fees
             cover_free_cash = add_nb(exec_state.free_cash + 2 * exec_state.debt, -cover_req_cash)
-            if cover_free_cash > 0:
-                # Enough cash to close out the short position and open a long one
+            if cover_free_cash >= 0:
+                # Enough cash to close out the short position and use the rest, if any, to open a long one
                 cash_limit = exec_state.free_cash + 2 * exec_state.debt
-            elif cover_free_cash < 0:
+            else:
                 # Not enough cash to close out the short position
                 avg_entry_price = exec_state.debt / abs(exec_state.position)
-                max_short_size = (exec_state.free_cash - fixed_fees) / (adj_price * (1 + fees) - 2 * avg_entry_price)
-                cash_limit = max_short_size * adj_price * (1 + fees) + fixed_fees
-            else:
-                # Exact amount of cash to close out the short position
-                cash_limit = exec_state.cash
+                net_cover_price = adj_price * (1 + fees) - 2 * avg_entry_price
+                if net_cover_price > 0:
+                    max_short_size = (exec_state.free_cash - fixed_fees) / net_cover_price
+                    cash_limit = max_short_size * adj_price * (1 + fees) + fixed_fees
+                else:
+                    # Covering releases at least as much cash as it costs, so only fixed fees or
+                    # an already negative free cash are in the way: cover as much as possible
+                    cash_limit = cover_req_cash
     else:
         cash_limit = exec_state.cash
     cash_limit = min(cash_limit, exec_state.cash)
@@ -227,6 +230,9 @@ def buy_nb(
         debt_diff = short_size * avg_entry_price
         new_debt = add_nb(exec_state.debt, -debt_diff)
         new_free_cash = add_nb(exec_state.free_cash + 2 * debt_diff, -final_req_cash)
+        if lock_cash and is_less_nb(new_free_cash, min(exec_state.free_cash, 0)):
+            # Fixed fees exceed the free cash and the cash released by covering
+            return exec_state, order_not_filled_nb(OrderStatus.Rejected, OrderStatusInfo.CantCoverFees)
     else:
         new_debt = exec_state.debt
         new_free_cash = add_nb(exec_state.free_cash, -final_req_cash)

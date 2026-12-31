@@ -682,6 +682,21 @@ def test_execute_order_nb():
     assert exec_state == ExecuteOrderState(cash=80.0, position=-10.0, debt=90.0, free_cash=0.0)
     assert_same_tuple(order_result, OrderResult(size=10.0, price=9.0, fees=10.0, side=1, status=0, status_info=-1))
 
+    # Covering that doesn't lower an already negative free cash is allowed
+    exec_state, order_result = nb.execute_order_nb(
+        ProcessOrderState(2000.0, -10.0, 1000.0, -10.0, 200.0, 100.0, 0, 0), nb.order_nb(20, 200, lock_cash=True)
+    )
+    assert exec_state == ExecuteOrderState(cash=0.0, position=0.0, debt=0.0, free_cash=-10.0)
+    assert_same_tuple(order_result, OrderResult(size=10.0, price=200.0, fees=0.0, side=0, status=0, status_info=-1))
+    exec_state, order_result = nb.execute_order_nb(
+        ProcessOrderState(2000.0, -10.0, 1000.0, -10.0, 200.0, 100.0, 0, 0),
+        nb.order_nb(5, 200, fixed_fees=1.0, lock_cash=True),
+    )
+    assert exec_state == ExecuteOrderState(cash=2000.0, position=-10.0, debt=1000.0, free_cash=-10.0)
+    assert_same_tuple(
+        order_result, OrderResult(size=np.nan, price=np.nan, fees=np.nan, side=-1, status=2, status_info=11)
+    )
+
 
 def test_build_call_seq_nb():
     group_lens = np.array([1, 2, 3, 4])
@@ -1922,6 +1937,52 @@ class TestFromOrders:
             pf.cash(free=True).values,
             np.array([[-900.0, 0.0], [-900.0, 0.0], [-900.0, 0.0], [-4900.0, 0.0], [-3989.6551724137926, 0.0]]),
         )
+
+    @pytest.mark.parametrize("direction", ["both", "shortonly"])
+    @pytest.mark.parametrize(
+        "short_size,price,size,fixed_fees,expected",
+        [
+            # The fee exceeds what covering at up to twice the entry price releases
+            (10.0, 199.5, 10.0, 10.0, []),
+            (10.0, 200.0, 10.0, 10.0, []),
+            # Closing the whole position releases enough cash for the fee, closing a small part doesn't
+            (10.0, 150.0, 1.0, 60.0, []),
+            (10.0, 150.0, 10.0, 60.0, [10.0]),
+            # Above twice the entry price, every covered share takes 50 of the 200 free cash
+            (8.0, 250.0, 8.0, 0.0, [4.0]),
+            (8.0, 250.0, 8.0, 50.0, [3.0]),
+            (8.0, 250.0, 8.0, 200.0, []),
+            # Without fees, covering at twice the entry price keeps free cash
+            (10.0, 200.0, 10.0, 0.0, [10.0]),
+        ],
+    )
+    def test_lock_cash_cover(self, short_size, price, size, fixed_fees, expected, direction, test_engine):
+        sign = -1.0 if direction == "both" else 1.0
+        pf = vbt.Portfolio.from_orders(
+            pd.Series([100.0, price]),
+            pd.Series([short_size, -size]) * sign,
+            fixed_fees=pd.Series([0.0, fixed_fees]),
+            init_cash=1000.0,
+            direction=direction,
+            lock_cash=True,
+            engine=test_engine,
+        )
+        np.testing.assert_allclose(pf.order_records["size"], [short_size, *expected])
+        assert pf.cash(free=True).min() >= 0
+
+    def test_lock_cash_cover_shared_cash(self, test_engine):
+        # Free cash and debt pay for closing the second column's position, but not for going long
+        pf = vbt.Portfolio.from_orders(
+            pd.Series([100.0, 200.0]),
+            pd.DataFrame([[-5.0, -5.0], [np.nan, 20.0]]),
+            init_cash=1000.0,
+            group_by=True,
+            cash_sharing=True,
+            lock_cash=True,
+            engine=test_engine,
+        )
+        np.testing.assert_array_equal(pf.order_records["size"], [5.0, 5.0, 5.0])
+        assert pf.cash(free=True).min() == 0
 
     def test_allow_partial(self):
         record_arrays_close(

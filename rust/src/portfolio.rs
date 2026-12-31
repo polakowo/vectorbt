@@ -801,15 +801,21 @@ fn buy(
         } else {
             let cover_req_cash = exec_state.position.abs() * adj_price * (1.0 + fees) + fixed_fees;
             let cover_free_cash = add(exec_state.free_cash + 2.0 * exec_state.debt, -cover_req_cash);
-            if cover_free_cash > 0.0 {
+            if cover_free_cash >= 0.0 {
+                // Enough cash to close out the short position and use the rest, if any, to open a long one
                 exec_state.free_cash + 2.0 * exec_state.debt
-            } else if cover_free_cash < 0.0 {
-                let avg_entry_price = exec_state.debt / exec_state.position.abs();
-                let max_short_size =
-                    (exec_state.free_cash - fixed_fees) / (adj_price * (1.0 + fees) - 2.0 * avg_entry_price);
-                max_short_size * adj_price * (1.0 + fees) + fixed_fees
             } else {
-                exec_state.cash
+                // Not enough cash to close out the short position
+                let avg_entry_price = exec_state.debt / exec_state.position.abs();
+                let net_cover_price = adj_price * (1.0 + fees) - 2.0 * avg_entry_price;
+                if net_cover_price > 0.0 {
+                    let max_short_size = (exec_state.free_cash - fixed_fees) / net_cover_price;
+                    max_short_size * adj_price * (1.0 + fees) + fixed_fees
+                } else {
+                    // Covering releases at least as much cash as it costs, so only fixed fees or
+                    // an already negative free cash are in the way: cover as much as possible
+                    cover_req_cash
+                }
             }
         }
     } else {
@@ -946,6 +952,13 @@ fn buy(
         let debt_diff = short_size * avg_entry_price;
         new_debt = add(exec_state.debt, -debt_diff);
         new_free_cash = add(exec_state.free_cash + 2.0 * debt_diff, -final_req_cash);
+        if lock_cash && is_less(new_free_cash, exec_state.free_cash.min(0.0)) {
+            // Fixed fees exceed the free cash and the cash released by covering
+            return Ok((
+                exec_state,
+                order_not_filled(ORDER_STATUS_REJECTED, ORDER_STATUS_INFO_CANT_COVER_FEES),
+            ));
+        }
     } else {
         new_debt = exec_state.debt;
         new_free_cash = add(exec_state.free_cash, -final_req_cash);
