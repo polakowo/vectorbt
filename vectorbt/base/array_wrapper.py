@@ -438,7 +438,7 @@ class ArrayWrapper(Configured, PandasIndexer):
         """Index frequency.
 
         Returns `None` if no explicit frequency is set and `index` has a non-fixed
-        calendar frequency (such as `'B'`, `'W'`, or `'ME'`)."""
+        calendar frequency (such as `'B'`, `'W'`, `'ME'`, or `'MS'`)."""
         from vectorbt._settings import settings
 
         array_wrapper_cfg = settings["array_wrapper"]

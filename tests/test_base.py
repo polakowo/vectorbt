@@ -704,6 +704,8 @@ class TestArrayWrapper:
             pd.bdate_range("2020-01-01", periods=5, freq="B"),
             pd.DatetimeIndex(["2020-01-02", "2020-01-03", "2020-01-06"], tz="UTC"),
             pd.date_range("2020-01-01", periods=5, freq="W"),
+            pd.DatetimeIndex(["2020-01-01", "2020-02-01", "2020-03-01"]),
+            pd.DatetimeIndex(["2020-01-01", "2020-03-01", "2020-05-01"]),
             pd.DatetimeIndex(["2020-01-05", "2020-01-12", "2020-01-19"]),
             pd.date_range("2020-01-01", periods=5, freq="ME"),
             pd.DatetimeIndex(["2020-01-31", "2020-02-29", "2020-03-31"]),
@@ -712,7 +714,7 @@ class TestArrayWrapper:
         for idx in non_fixed_indexes:
             assert sr2_wrapper.replace(index=idx).freq is None
             assert sr2_wrapper.replace(index=idx, freq="1D").freq == day_dt
-        for bad_freq in ["", "bad", "B", "W-SUN", "ME", pd.offsets.BusinessDay(), pd.offsets.MonthEnd()]:
+        for bad_freq in ["", "bad", "B", "W-SUN", "ME", "MS", pd.offsets.BusinessDay(), pd.offsets.MonthEnd()]:
             with pytest.raises(ValueError):
                 _ = sr2_wrapper.replace(freq=bad_freq).freq
 
