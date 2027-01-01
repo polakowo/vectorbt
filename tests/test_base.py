@@ -2990,6 +2990,35 @@ class TestReshapeFns:
             reshape_fns.unstack_to_df(df_3.iloc[0], index_levels=(0, 1), column_levels=2),
         )
 
+    def test_unstack_to_df_tz_aware_nat(self):
+        # Timezone-aware DatetimeIndex levels with NaT must keep every value aligned to its true label.
+        for tz in ("UTC", "US/Eastern"):
+            dates = pd.DatetimeIndex(["2026-01-02", "NaT", "2026-01-01", "NaT"], tz=tz, name="date")
+            assets = pd.Index(["AAPL", "MSFT", "AAPL", "BTC"], name="asset")
+            sr = pd.Series([10.0, 20.0, 30.0, 40.0], index=pd.MultiIndex.from_arrays([dates, assets]))
+            expected = pd.DataFrame(
+                [[10.0, np.nan, np.nan], [np.nan, 20.0, 40.0], [30.0, np.nan, np.nan]],
+                index=pd.DatetimeIndex(["2026-01-02", "NaT", "2026-01-01"], tz=tz, name="date"),
+                columns=pd.Index(["AAPL", "MSFT", "BTC"], name="asset"),
+            )
+            pd.testing.assert_frame_equal(reshape_fns.unstack_to_df(sr), expected)
+            pd.testing.assert_frame_equal(sr.vbt.unstack_to_df(), expected)
+
+    def test_unstack_to_df_mixed_column_labels(self):
+        idx_mixed = pd.MultiIndex.from_arrays(
+            [
+                pd.Index(["AAPL", "AAPL", "MSFT", "BTC"], name="asset"),
+                pd.Index([10, "ewm", np.nan, 20], dtype=object, name="mode"),
+            ],
+        )
+        sr_mixed = pd.Series([1.0, 2.0, 3.0, 4.0], index=idx_mixed)
+        expected_mixed = pd.DataFrame(
+            [[1.0, 2.0, np.nan, np.nan], [np.nan, np.nan, 3.0, np.nan], [np.nan, np.nan, np.nan, 4.0]],
+            index=pd.Index(["AAPL", "MSFT", "BTC"], name="asset"),
+            columns=pd.Index([10, "ewm", np.nan, 20], dtype=object, name="mode"),
+        )
+        pd.testing.assert_frame_equal(reshape_fns.unstack_to_df(sr_mixed), expected_mixed)
+
     @pytest.mark.parametrize(
         "test_inputs",
         [(0, a1, a2, sr_none, sr1, sr2), (0, a1, a2, a3, a4, a5, sr_none, sr1, sr2, df_none, df1, df2, df3, df4)],

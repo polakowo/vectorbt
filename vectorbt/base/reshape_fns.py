@@ -981,11 +981,11 @@ def unstack_to_df(
 
     # Unstack and post-process
     unstacked = unstack_to_array(sr, levels=(index_levels, column_levels))
-    # Match the array's NumPy-sorted coordinates before restoring encounter-order axes.
-    sorted_index = new_index[np.argsort(new_index.to_numpy())]
-    sorted_columns = new_columns[np.argsort(new_columns.to_numpy())]
-    df = pd.DataFrame(unstacked, index=sorted_index, columns=sorted_columns)
-    df = df.reindex(index=new_index, columns=new_columns)
+    # Use the same ordering as unstack_to_array. Its missing-label slot is
+    # last, so the -1 code from factorize indexes that slot directly.
+    rows, _ = pd.factorize(new_index.to_numpy(), sort=True, use_na_sentinel=True)
+    cols, _ = pd.factorize(new_columns.to_numpy(), sort=True, use_na_sentinel=True)
+    df = pd.DataFrame(unstacked[np.ix_(rows, cols)], index=new_index, columns=new_columns)
     if symmetric:
         return make_symmetric(df, sort=sort)
     return df
