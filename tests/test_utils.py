@@ -2682,6 +2682,9 @@ class TestDatetime:
     def test_to_timedelta(self):
         assert datetime_.freq_to_timedelta("d") == pd.to_timedelta("1d")
         assert datetime_.freq_to_timedelta("2D") == pd.Timedelta("2D")
+        assert datetime_.freq_to_timedelta("ms") == pd.Timedelta(milliseconds=1)
+        assert datetime_.freq_to_timedelta("2ms") == pd.Timedelta(milliseconds=2)
+        assert datetime_.freq_to_timedelta("1 ms") == pd.Timedelta(milliseconds=1)
         assert datetime_.freq_to_timedelta(pd.offsets.Day(2)) == pd.Timedelta("2D")
         assert datetime_.freq_to_timedelta(pd.offsets.Hour(3)) == pd.Timedelta("3h")
         for bad_freq in [
@@ -2690,6 +2693,9 @@ class TestDatetime:
             "B",
             "W-SUN",
             "ME",
+            "MS",
+            "2MS",
+            "1 MS",
             pd.offsets.BusinessDay(),
             pd.offsets.Week(),
             pd.offsets.MonthEnd(),
