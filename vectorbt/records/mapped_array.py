@@ -1097,7 +1097,7 @@ class MappedArray(Wrapping, StatsBuilderMixin, PlotsBuilderMixin, metaclass=Meta
             elif mapping.lower() == "columns":
                 mapping = self.wrapper.columns
             mapping = to_mapping(mapping)
-        return self.replace(mapped_arr=apply_mapping(self.values, mapping), **kwargs)
+        return self.replace(mapped_arr=apply_mapping(self.values, mapping), mapping=None, **kwargs)
 
     def to_index(self):
         """Convert to index."""
