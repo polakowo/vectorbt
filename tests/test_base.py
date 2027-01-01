@@ -124,6 +124,20 @@ class TestColumnGrouper:
             b, pd.MultiIndex.from_tuples([(1, 3), (1, 2), (0, 1), (0, 0)], names=["first", "second"])
         )
 
+    @pytest.mark.parametrize("labels", [[np.nan, np.nan, "Banks"], ["Banks", "Banks", np.nan], [np.nan] * 3])
+    def test_get_groups_and_index_missing_labels(self, labels):
+        cols = pd.MultiIndex.from_arrays([["A", "B", "C"], labels], names=["asset", "sector"])
+        codes, groups = column_grouper.get_groups_and_index(cols, group_by="sector")
+        all_missing = pd.isna(labels).all()
+        np.testing.assert_array_equal(codes, [0, 0, 0] if all_missing else [0, 0, 1])
+        pd.testing.assert_index_equal(groups, cols.get_level_values("sector").unique())
+
+        grouper = column_grouper.ColumnGrouper(cols, group_by="sector")
+        np.testing.assert_array_equal(grouper.get_group_lens(), [3] if all_missing else [2, 1])
+        frame = pd.DataFrame([[1.0, 2.0, 4.0]], columns=cols)
+        totals = np.atleast_1d(frame.vbt.sum(group_by="sector"))
+        np.testing.assert_array_equal(totals, [7.0] if all_missing else [3.0, 4.0])
+
     def test_get_group_lens_nb(self):
         np.testing.assert_array_equal(
             column_grouper.get_group_lens_nb(np.array([0, 0, 0, 0, 1, 1, 1, 1])), np.array([4, 4])

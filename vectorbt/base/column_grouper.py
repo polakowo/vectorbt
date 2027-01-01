@@ -57,7 +57,7 @@ def get_groups_and_index(index: tp.Index, group_by: tp.GroupByLike) -> tp.Tuple[
         return np.arange(len(index)), index
 
     group_by = group_by_to_index(index, group_by)
-    codes, uniques = pd.factorize(group_by)
+    codes, uniques = pd.factorize(group_by, use_na_sentinel=False)
     if not isinstance(uniques, pd.Index):
         new_index = pd.Index(uniques)
     else:
