@@ -277,7 +277,17 @@ class ReturnsAccessor(GenericAccessor):
         if not checks.is_any_array(value):
             value = np.asarray(value)
         value_2d = to_2d_array(value)
-        init_value = broadcast(init_value, to_shape=value_2d.shape[1], **broadcast_kwargs)
+        if checks.is_series(init_value) and checks.is_pandas(value):
+            align = broadcast_kwargs.get("align_columns")
+            if align is None:
+                from vectorbt._settings import settings
+
+                align = settings["broadcasting"]["align_columns"]
+            if align and not checks.is_default_index(init_value.index):
+                columns = value.columns if checks.is_frame(value) else value.to_frame().columns
+                if not checks.is_default_index(columns):
+                    init_value = init_value.reindex(columns)
+        init_value = to_1d_array(broadcast(init_value, to_shape=value_2d.shape[1], **broadcast_kwargs))
 
         returns = dispatch.returns(value_2d, init_value, engine=engine)
         returns = ArrayWrapper.from_obj(value).wrap(returns, **wrap_kwargs)

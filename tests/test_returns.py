@@ -170,6 +170,27 @@ class TestAccessors:
         assert pd.Series.vbt.returns.from_value(ts["a"], year_freq="365 days").year_freq == pd.to_timedelta("365 days")
         assert pd.DataFrame.vbt.returns.from_value(ts, year_freq="365 days").year_freq == pd.to_timedelta("365 days")
 
+    def test_from_value_series_init_value(self):
+        values = ts[["a", "b"]].astype(float)
+        initial = pd.Series({"b": 4.0, "a": 2.0})
+        expected = values.vbt.to_returns(init_value=[2.0, 4.0])
+        result = values.vbt.returns.from_value(values, init_value=initial).obj
+        pd.testing.assert_frame_equal(result, expected)
+        pd.testing.assert_series_equal(values["a"].vbt.to_returns(init_value=initial), expected["a"])
+        pd.testing.assert_frame_equal(values.vbt.to_returns(init_value=pd.Series([2.0, 4.0])), expected)
+
+        unnamed = values["a"].rename(None)
+        pd.testing.assert_series_equal(unnamed.vbt.to_returns(init_value=initial[["a"]]), expected["a"].rename(None))
+        numbered = values.set_axis([0, 1], axis=1)
+        pd.testing.assert_frame_equal(
+            numbered.vbt.to_returns(init_value=initial), numbered.vbt.to_returns(init_value=[4.0, 2.0])
+        )
+
+        positional = values.vbt.returns.from_value(
+            values, init_value=initial, broadcast_kwargs=dict(align_columns=False)
+        ).obj
+        pd.testing.assert_frame_equal(positional, values.vbt.to_returns(init_value=[4.0, 2.0]))
+
     def test_daily(self, test_engine):
         ret_12h = pd.DataFrame(
             {"a": [0.1, 0.1, 0.1, 0.1, 0.1], "b": [-0.1, -0.1, -0.1, -0.1, -0.1], "c": [0.1, -0.1, 0.1, -0.1, 0.1]},
