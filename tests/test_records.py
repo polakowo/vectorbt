@@ -656,6 +656,17 @@ class TestMappedArray:
         assert value_counts.index.tolist() == expected.index.tolist()
         assert value_counts.tolist() == expected.tolist()
 
+    def test_apply_mapping_clears_mapping(self):
+        side_map = {0: "Buy", 1: "Sell"}
+        ma = vbt.MappedArray(wrapper, np.array([0, 1, 0, 1]), np.array([0, 0, 1, 1]), mapping=side_map)
+        mapped = ma.apply_mapping()
+        assert ma.mapping == side_map
+        assert mapped.mapping is None
+        assert mapped.values.tolist() == ["Buy", "Sell", "Buy", "Sell"]
+        assert mapped.apply_mapping().values.tolist() == ["Buy", "Sell", "Buy", "Sell"]
+        pd.testing.assert_frame_equal(mapped.value_counts(), ma.value_counts())
+        pd.testing.assert_frame_equal(mapped.value_counts(group_by=group_by), ma.value_counts(group_by=group_by))
+
     def test_value_counts(self):
         pd.testing.assert_series_equal(
             mapped_array["a"].value_counts(),
